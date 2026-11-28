@@ -47,39 +47,12 @@ lidar.enable(timestep) # Step 3: Enable the sensor, using the timestep as the up
 distanceSensor = robot.getDevice("distance sensor1")
 distanceSensor.enable(timestep)
 
-'''
-Die Bezeichner ps0, ps2, usw entsprechen den Vorgaben des e-puck Roboters. 
-Achtung: Falls ein eigener Roboter verwendet wird, müssen diese Bezeichner in "distance sensor1", "distance sensor2", usw geändert werden.
-Die Datei "custom_robot.proto" sollte immer für solche Differenzen gelesen werden.
-'''
-"""
-#Definiere die US-Sensoren
-usVorneRechts_0 = robot.getDevice("ps0")
-usHalbVornerechts_1 = robot.getDevice("ps1")
-usrechts_2 = robot.getDevice("ps2")
-usHintenRechts_3 = robot.getDevice("ps3")
-usHintenLinks_4 = robot.getDevice("ps4")
-usLinks_5 = robot.getDevice("ps5")
-usHalbVorneLinks_6 = robot.getDevice("ps6")
-usVorneLinks_7 = robot.getDevice("ps7")
-"""
 #Definiere den GPS-Sensor
 gps = robot.getDevice("gps")
 
 #Definiere den Farbsensor
 colorSensor = robot.getDevice("colour_sensor")
 
-"""
-#Aktiviere die US-Sensoren (ACHTUNG: Alle Sensoren müssen aktiviert werden, damit man sie nutzen kann).
-usVorneRechts_0.enable(timestep)
-usHalbVornerechts_1.enable(timestep)
-usrechts_2.enable(timestep)
-usHintenRechts_3.enable(timestep)
-usHintenLinks_4.enable(timestep)
-usLinks_5.enable(timestep)
-usHalbVorneLinks_6.enable(timestep)
-usVorneLinks_7.enable(timestep)
-"""
 inertialUnit = robot.getDevice("inertial_unit")
 
 inertialUnit.enable(timestep)
