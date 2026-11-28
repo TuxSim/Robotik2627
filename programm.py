@@ -80,6 +80,10 @@ usLinks_5.enable(timestep)
 usHalbVorneLinks_6.enable(timestep)
 usVorneLinks_7.enable(timestep)
 """
+inertialUnit = robot.getDevice("inertial_unit")
+
+inertialUnit.enable(timestep)
+
 #Aktiviere den GPS-Sensor
 gps.enable(timestep)
 
@@ -88,16 +92,23 @@ colorSensor.enable(timestep)
 
 cam_c:Camera = robot.getDevice("camera2")
 cam_r:Camera = robot.getDevice("camera3")
-cam_l:Camera = robot.getDevice("camera1")
+# cam_l:Camera = robot.getDevice("camera1")
 
 cam_c.enable(timestep)
 cam_r.enable(timestep)
-cam_l.enable(timestep)
+# cam_l.enable(timestep)
 
 #Die Startzeit für den Roboter wird gespeichert. Damit kann man später ausrechnen, wie lange der Roboter schon aktiv ist und wieviel Zeit verbleibt.
 startZeit = robot.getTime()
 
 drive_speed = 6.0 
+
+snapToGrid= True
+drive_speed = max_velocity
+roll = 0
+pitch = 0
+yaw = 0
+precision= math.radians(0.5)
     
 def delay(time:int):
 	initTime = robot.getTime()
@@ -488,224 +499,74 @@ class WorldMapping(MappingBase):
     def calculateTileToCenterOfNinthTile(self, xTile:int, zTile:int):
         return [int(xTile*4+3), int(zTile*4+3)]
 
+
 class MotionController:
-    
-    def forward():
-        wheel1.setVelocity(drive_speed)
-        wheel2.setVelocity(drive_speed)
-    
-    def backward():
-        wheel1.setVelocity(-drive_speed)
-        wheel2.setVelocity(-drive_speed)
 
-    def turnRight():
-        wheel1.setVelocity(-drive_speed)
-        wheel2.setVelocity(drive_speed)
+    def setDegreeRotation(degree):
+        global yaw
+        _, _, yaw = inertialUnit.getRollPitchYaw()
+        rotation = yaw % (2 * math.pi)
+        remainingAngle = (rotation - math.radians(degree)) % (2*math.pi)
+        while precision / 2 < remainingAngle  < (2 * math.pi) - precision / 2:
+            turnDoneProzent= (1-remainingAngle/(2*math.pi))**10
+            turnSpeed = 6.28 - 6.03 * (3 * turnDoneProzent**2 - 2 * turnDoneProzent**3)
+            MotionController.turnRight(turnSpeed)
+            if robot.step(timestep) ==-1:
+                break
+            _, _, yaw = inertialUnit.getRollPitchYaw()
+            rotation = yaw % (2 * math.pi)
+            remainingAngle = (rotation - math.radians(degree)) % (2*math.pi)
+        MotionController.stop()
 
-    def turnLeft():
-        wheel1.setVelocity(drive_speed)
-        wheel2.setVelocity(-drive_speed)
+    
+    def forward(speed=drive_speed):
+        wheel1.setVelocity(speed)
+        wheel2.setVelocity(speed)
+    
+    def backward(speed=drive_speed):
+        wheel1.setVelocity(-speed)
+        wheel2.setVelocity(-speed)
+
+    def turnRight(speed=drive_speed):
+        wheel1.setVelocity(-speed)
+        wheel2.setVelocity(speed)
+
+
+    def turnLeft(speed=drive_speed):
+        wheel1.setVelocity(speed)
+        wheel2.setVelocity(-speed)
 
     def stop():
         wheel1.setVelocity(0)
-        wheel2.setVelocity(0)      
+        wheel2.setVelocity(0)
 
 
-    def ninetyDegreeRotation(direction): #AKTUEL
-        startwert = rotationsSensorRechts.getValue() 
-        print("anfang rechtsdrehung")
+    def ninetyDegreeRotation(direction): #geht von perfekten 90° winkeln aus
+        global yaw
+        _, _, yaw = inertialUnit.getRollPitchYaw()
+        print(f'start rotation {math.degrees(yaw)}')
+        if snapToGrid==True:
+            startRotation = round(math.degrees(yaw) / 90) * 90
+            print(f'start rotation (gerundet) {startRotation}')
+        else:
+            startRotation = math.degrees(yaw)
+        if (direction=="right"):
+            MotionController.setDegreeRotation(startRotation-90)
+        elif (direction=="left"):
+            MotionController.setDegreeRotation(startRotation+90)
+        else:
+            print("+++++++++++++++++++++++++++++++++++++++")
+            print("FEHLER-FALSCHER-PARAMETER-DREHE-METHODE")
+            print("+++++++++++++++++++++++++++++++++++++++")
+        _, _, yaw = inertialUnit.getRollPitchYaw()
+        print(f'ende rotation {math.degrees(yaw)}')
 
-        i:int = 0
-        while i < 30 and robot.step(timestep) == 0 and rotationsSensorRechts.getValue() < (startwert + math.pi/2 + math.pi/6):
-            if (direction=="right"):
-                MotionController.turnRight()
-            elif (direction=="left"):
-                MotionController.turnLeft()
-            else:
-                print("+++++++++++++++++++++++++++++++++++++++")
-                print("FEHLER-FALSCHER-PARAMETER-DREHE-METHODE")
-                print("+++++++++++++++++++++++++++++++++++++++")
-            delay(20)
-            i+= 1
-            pass
-        robot.step(timestep)
-        MotionController.stop()
-
-                
-    def ninetyDegreeRotationRight(): 
-        startwert = rotationsSensorRechts.getValue() 
-        print("anfang rechtsdrehung")
-
-        i:int = 0
-        while i < 30 and robot.step(timestep) == 0 and rotationsSensorRechts.getValue() < (startwert + math.pi/2 + math.pi/6):
-            MotionController.turnRight()
-            delay(20)
-            i+= 1
-            pass
-        robot.step(timestep)
-        MotionController.stop()
-
-    def ninetyDegreeRotation("left"):
-        startwert = rotationsSensorLinks.getValue() 
-        print("anfang linksdrehung")
-
-        
-        i:int = 0
-        while i < 30 and robot.step(timestep) == 0 and rotationsSensorLinks.getValue() < (startwert + math.pi/2 + math.pi/6):
-            MotionController.turnLeft()
-            delay(20)
-            i+= 1
-            pass
-        robot.step(timestep)
-        MotionController.stop()
-
-    
-    def __init__(self, pAreaNr):
-        super().__init__()
-        self.mapArray = np.array([[0]], dtype=int)
-        
-        self.areaNr = pAreaNr
-
-        self.startingtile = self.calculateToStartingTile(self.gpsX, self.gpsZ)
-
-        self.areaSize: int
-        self.countVisited:int
-        self.countNonVisited:int
-        
-
-        
-        self.xDirection = True #True = Forward; False = Backward; Standing no change
-        self.zDirection = True
-        self.xDistance: float
-        self.zDistance: float
-        
-    def updateGpsValues(self):
-        self.gpsX = gps.getValues()[0]
-        self.gpsZ = gps.getValues()[2]
-        self.tile = self.calculateToTile(self.gpsX, self.gpsZ)
-
-    
-    def updateArraySize(self):
-        difference:list = [[0, 0],[0, 0]]
-        if self.tile[0] > self.largestX:
-            difference[0][1] = int(self.tile[0]-self.largestX)
-            self.largestX = self.tile[0]
-            
-        elif self.tile[0] < self.smallestX:
-            difference[0][0] = int(abs(self.tile[0]-self.smallestX))
-            self.smallestX = self.tile[0]
-         
-           
-        if self.tile[1] > self.largestZ:
-            difference[1][1] = int(self.tile[1]-self.largestZ)
-            self.largestZ = self.tile[1]
-            
-        elif self.tile[1] < self.smallestZ:
-            difference[1][0] = int(abs(self.tile[1]-self.smallestZ))
-            self.smallestZ = self.tile[1]
-        
-
-        if sum(difference[0]) + sum(difference[1])>0:  
-            print("distanzen:" + str([self.smallestX, self.largestX, self.smallestZ, self.largestZ]))
-            self.padMapArray(difference)    
-       
-
-    def floodFillZeros(self):
-        visited = np.zeros_like(self.mapArray, dtype=bool)
-        rows, cols = self.mapArray.shape
-        
-        # Flood-Fill von außen starten, wo garantiert 0en sind (z. B. Rand)
-        queue = deque()
-
-        # Alle Ränder durchsuchen
-        for r in range(rows):
-            for c in [0, cols - 1]:
-                if self.mapArray[r, c] == 0 and not visited[r, c]:
-                    queue.append((r, c))
-                    visited[r, c] = True
-        for c in range(cols):
-            for r in [0, rows - 1]:
-                if self.mapArray[r, c] == 0 and not visited[r, c]:
-                    queue.append((r, c))
-                    visited[r, c] = True
-
-        # BFS-Flood-Fill auf die 0er starten
-        while queue:
-            r, c = queue.popleft()
-            for dr, dc in [(-1,0), (1,0), (0,-1), (0,1)]:
-                nr, nc = r + dr, c + dc
-                if 0 <= nr < rows and 0 <= nc < cols:
-                    if self.mapArray[nr, nc] == 0 and not visited[nr, nc]:
-                        visited[nr, nc] = True
-                        queue.append((nr, nc))
-
-        # Alle 0er, die vom Roboter nicht besucht wurden (also innen), bleiben 0
-        # Alle 0er, die vom Roboter nicht besucht wurden (außen), werden zu 9
-        for r in range(rows):
-            for c in range(cols):
-                if self.mapArray[r, c] == 0 and visited[r, c]:
-                    self.mapArray[r, c] = 9
-                    
-        print(f'map: {self.mapArray}')
-        self.countVisited = np.count_nonzero(self.mapArray == 1)
-        self.countNonVisited = np.count_nonzero(self.mapArray == 0)
-        self.areaSize = self.countNonVisited + self.countVisited
-        print(f'tatsächliche area: {self.areaSize} visited: {self.countVisited} nonvisited: {self.countNonVisited}')
-
-        
-    
-    
-
-
-    
-    def getAxisDistances(self):
-        gpsX = gps.getValues()[0] # Step 4: Use the getValues() function to get the sensor readings
-        gpsZ = gps.getValues()[2]
-        
-        print(f'Achsendistanzen:{self.gpsX}{self.gpsZ}{gpsX}{gpsZ}')
-        
-        self.xDistance = self.gpsX - gpsX
-        self.zDistance = self.gpsZ - gpsZ
-        
-    def getDirection(self):
-        self.getAxisDistances()
-        if self.xDistance > 0:
-            self.xDirection = True
-        elif self.xDistance < 0:
-            self.xDirection = False
-        
-        if self.zDistance > 0:
-            self.zDirection = True
-        elif self.zDistance < 0:
-            self.zDirection = False
-        print("directions:")
-        print(f'xDirection {self.xDirection}')
-        print(f'zDicection {self.zDirection}')
-        
-    def checkRoundCompleted(self)->bool:
-        if ReceiverCommunicator.checkLoP():
-            self.resetted = True
-            return False
-        elif self.checkStartingTile(): 
-            if self.resetted == False:
-                print("resetted: false und startingtile true")
-                return True
-        else: 
-            if self.resetted == True: self.resetted = False
-    
-    def checkStartingTile(self)->bool:
-        if self.largestX > 0 or self.largestZ > 0:
-            if self.tile == [0,0]:
-                print("Runde vollendet")
-                return True
-            else: print(f'Runde noch nicht vollendet {self.tile[0]} + {self.tile[1]} ungleich {0} + {0}')
-        else: print("noch auf Startfeld")
              
 class CamEvaluator:
     
     def check(self) -> str:
         bild:list = []
-        img_l:np.ndarray = np.frombuffer(cam_l.getImage(), np.uint8).reshape((cam_l.getHeight(), cam_l.getWidth(), 4))
+        # img_l:np.ndarray = np.frombuffer(cam_l.getImage(), np.uint8).reshape((cam_l.getHeight(), cam_l.getWidth(), 4))
         img_c:np.ndarray = np.frombuffer(cam_c.getImage(), np.uint8).reshape((cam_c.getHeight(), cam_c.getWidth(), 4))
         img_r:np.ndarray = np.frombuffer(cam_r.getImage(), np.uint8).reshape((cam_r.getHeight(), cam_r.getWidth(), 4))
 
@@ -721,7 +582,7 @@ class CamEvaluator:
             bildR:list[int] = self.checkImg(img_c)  #FEHLER sollte eigentlich bildC sein weil wir checken ja auch img_c und nicht bildR
         if LidarEvaluator.checkLeftWall():             #usHalbVorneLinks_6.getValue() < 0.7:
             if debug: print("Überprüfe Links")
-            bildL:list[int] = self.checkImg(img_l)
+            # bildL:list[int] = self.checkImg(img_l)
         if LidarEvaluator.checkRightWall():             #usHalbVorneRechts_1.getValue() < 0.7 and usVorneRechts_0.getValue() < 0.2:
             if debug: print("Überprüfe Rechts")
             bildR:list[int] = self.checkImg(img_r)
@@ -904,26 +765,26 @@ class CamEvaluator:
             #bewegen.abstand()
             #print("drehe")
             #print("L: vl:" + str(round(rangeImage[1088],3)) + "hl:" + str(round(rangeImage[1472],3)) + "vr" + str(round(rangeImage[1216],3)) + "vl" + str(round(rangeImage[1344],3)))
-            colours:list = CamEvaluator.countColour(CamEvaluator.getImage(cam_l))
-            img_l = CamEvaluator.getImage(cam_l)
+            # colours:list = CamEvaluator.countColour(CamEvaluator.getImage(cam_l))
+            # img_l = CamEvaluator.getImage(cam_l)
             #print("Farben auf Kamera 'C': " + str(colours))
         
             robot.step(timestep)
             delay(1000)
-            if(not self.scanSide(img_l, "l")):         # Wenn nicht 1px weiß in der Mitte
+         #   if(not self.scanSide(img_l, "l")):         # Wenn nicht 1px weiß in der Mitte
                 # das Bewegen raus und schauen, dass das mithilfe der Lidarwerte vergleicht
-                if self.scanWhite(self.crop_pos(img_l, 6, 20)):      # Weiß links mitte
+             #   if self.scanWhite(self.crop_pos(img_l, 6, 20)):      # Weiß links mitte
                     #bewegen.drehe_links()
-                    j = 0
-                    while robot.step(timestep) == 0 and not self.scanSide(img_l, "l") and j < 41:
-                        img_c = CamEvaluator.getImage(cam_l)
-                        j += 1
-                elif self.scanWhite(self.crop_pos(img_l, 60, 20)):    # Weiß rechts mitte
+              #      j = 0
+               # +     while robot.step(timestep) == 0 and not self.scanSide(img_l, "l") and j < 41:
+                        # img_c = CamEvaluator.getImage(cam_l)
+                #        j += 1
+                # elif self.scanWhite(self.crop_pos(img_l, 60, 20)):    # Weiß rechts mitte
                     #bewegen.drehe_rechts()
-                    j = 0
-                    while robot.step(timestep) == 0 and not self.scanSide(img_l, "l") and j < 41:
-                        img_l = CamEvaluator.getImage(cam_l)
-                        j += 1
+                   # j = 0
+                    # while robot.step(timestep) == 0 and not self.scanSide(img_l, "l") and j < 41:
+                        # img_l = CamEvaluator.getImage(cam_l)
+                    #    j += 1
 
             MotionController.stop()
             robot.step(timestep)
@@ -952,9 +813,9 @@ class CamEvaluator:
         if cam_c: #and round(rangeImage[1152] ,3) < 0.5: 
             img_c = CamEvaluator.getImage(cam_c)
             abst = self.abstand_c(img_c) 
-        if cam_l : #and round(rangeImage[1024] ,3) < 0.5: 
-            img_l = CamEvaluator.getImage(cam_l)
-            abst = self.abstand_l(img_l)
+        # if cam_l : #and round(rangeImage[1024] ,3) < 0.5: 
+        #     img_l = CamEvaluator.getImage(cam_l)
+        #    abst = self.abstand_l(img_l)
         if cam_r: # and round(rangeImage[1280] ,3) < 0.5:
             img_r = CamEvaluator.getImage(cam_r)
             abst = self.abstand_r(img_r)
@@ -1157,6 +1018,7 @@ strategy = LeftHandStrategy() #instanziert aber NICHT WEITER GENUTZT
 lidarEv = LidarEvaluator()
 gpsEv = GPSEvaluator()
 usEv = UsSensorEvaluator()
+
 while robot.step(timestep) != -1:
     if gpsEv.stuck():
         print("Stuck")
