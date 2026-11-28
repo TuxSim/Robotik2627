@@ -81,7 +81,9 @@ drive_speed = max_velocity
 roll = 0
 pitch = 0
 yaw = 0
-precision= math.radians(0.5)
+distanceTile=0.12
+precisionMoving=0.005
+precisionRotation= math.radians(0.5)
     
 def delay(time:int):
 	initTime = robot.getTime()
@@ -472,22 +474,51 @@ class WorldMapping(MappingBase):
     def calculateTileToCenterOfNinthTile(self, xTile:int, zTile:int):
         return [int(xTile*4+3), int(zTile*4+3)]
 
+class MotionController: 
 
-class MotionController:
+    def moveStep(): #geht von perfekten felder bewegungen aus
+        global yaw
+        x = gps.getValues()[0]
+        z = gps.getValues()[2]
+        _, _, yaw = inertialUnit.getRollPitchYaw()
+        rotation = (round(math.degrees(yaw) / 90) * 90) % 360
+        if rotation == 0:
+            goalX = round(x / distanceTile) * distanceTile
+            goalZ = round(z / distanceTile) * distanceTile - distanceTile
+        elif rotation == 90:
+            goalX = round(x / distanceTile) * distanceTile - distanceTile
+            goalZ = round(z / distanceTile) * distanceTile
+        elif rotation == 180:
+            goalX = round(x / distanceTile) * distanceTile
+            goalZ = round(z / distanceTile) * distanceTile + distanceTile
+        elif rotation == 270:
+            goalX = round(x / distanceTile) * distanceTile + distanceTile
+            goalZ = round(z / distanceTile) * distanceTile
+        distanceLeft = math.sqrt((goalX - x) ** 2 + (goalZ - z) ** 2)
+        while distanceLeft > precisionMoving:
+            x = gps.getValues()[0]
+            z = gps.getValues()[2]
+            distanceLeft = math.sqrt((goalX - x) ** 2 + (goalZ - z) ** 2)
+            moveDoneProzent = (1 - distanceLeft / distanceTile)**10
+            moveSpeed = min(6.28, 6.28 - 6.03 * (3 * moveDoneProzent**2 - 2 * moveDoneProzent**3))
+            MotionController.forward(moveSpeed)
+            if robot.step(timestep) == -1:
+                break
+        MotionController.stop()
 
     def setDegreeRotation(degree):
         global yaw
         _, _, yaw = inertialUnit.getRollPitchYaw()
         rotation = yaw % (2 * math.pi)
         remainingAngle = (rotation - math.radians(degree)) % (2*math.pi)
-        while precision / 2 < remainingAngle  < (2 * math.pi) - precision / 2:
+        while precisionRotation / 2 < remainingAngle  < (2 * math.pi) - precisionRotation / 2:
             turnDoneProzent= (1-remainingAngle/(2*math.pi))**10
             turnSpeed = 6.28 - 6.03 * (3 * turnDoneProzent**2 - 2 * turnDoneProzent**3)
             MotionController.turnRight(turnSpeed)
-            if robot.step(timestep) ==-1:
+            if robot.step(timestep) == -1:
                 break
             _, _, yaw = inertialUnit.getRollPitchYaw()
-            rotation = yaw % (2 * math.pi)
+            rotation = yaw % (2 * math.pi)  
             remainingAngle = (rotation - math.radians(degree)) % (2*math.pi)
         MotionController.stop()
 
@@ -992,6 +1023,8 @@ lidarEv = LidarEvaluator()
 gpsEv = GPSEvaluator()
 usEv = UsSensorEvaluator()
 
+
+'''
 while robot.step(timestep) != -1:
     if gpsEv.stuck():
         print("Stuck")
@@ -1031,3 +1064,8 @@ while robot.step(timestep) != -1:
         MotionController.ninetyDegreeRotation("left")
     elif LidarEvaluator.checkFrontWall():
         MotionController.ninetyDegreeRotation("left")
+        '''
+while robot.step(timestep) != -1:
+    MotionController.moveStep()
+    MotionController.ninetyDegreeRotation("right")
+    #fährt in einem 2x2 im viereck
