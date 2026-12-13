@@ -82,7 +82,7 @@ roll = 0
 pitch = 0
 yaw = 0
 distanceTile=0.12
-precisionMoving=0.005
+precisionMoving=0.01
 precisionRotation= math.radians(0.5)
     
 def delay(time:int):
