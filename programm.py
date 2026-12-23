@@ -197,7 +197,7 @@ class ReceiverCommunicator:
             if tup[0].decode("utf-8") == 'G':
                 print(f'Game Score: {tup[1]}  Remaining time: {tup[2]}')
                 receiver.nextPacket() # Discard the current data packet
-	pass
+        pass
 
 class BaseStrategy: #NICHT GENUTZT
     pass
@@ -363,7 +363,7 @@ class MotionController:
         _, _, yaw = inertialUnit.getRollPitchYaw()
         rotation = (round(math.degrees(yaw) / 90) * 90) % 360
 
-		tileX,tileZ = MotionController.getTile(x,z)
+        tileX,tileZ = MotionController.getTile(x,z)
         if rotation == 0:
             goalX = tileX
             goalZ = tileZ - distanceTile
