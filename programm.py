@@ -16,6 +16,7 @@ snapToGrid= True
 roll = 0
 pitch = 0
 yaw = 0
+
 distanceTile=0.12
 precisionMoving=0.005
 precisionRotation= math.radians(0.5)
@@ -51,7 +52,7 @@ cam_r.enable(timestep)
 startZeit = robot.getTime()
     
 
-def delayTicks(ticks):  #NEU
+def delayTicks(ticks): 
     for i in range (ticks):
         robot.step(timestep)
 
@@ -105,7 +106,7 @@ class ColorSensor:
                 return True
 
 
-class LidarEvaluator: #NEU
+class LidarEvaluator:
     def checkFrontWall():
         return lidar.getLayerRangeImage(0)[128] < 0.15
 
@@ -196,6 +197,7 @@ class ReceiverCommunicator:
             if tup[0].decode("utf-8") == 'G':
                 print(f'Game Score: {tup[1]}  Remaining time: {tup[2]}')
                 receiver.nextPacket() # Discard the current data packet
+	pass
 
 class BaseStrategy: #NICHT GENUTZT
     pass
@@ -203,7 +205,7 @@ class BaseStrategy: #NICHT GENUTZT
 class MapStrategy(BaseStrategy): #NICHT GENUTZT
     pass
 
-class GPSEvaluator:
+class GPSEvaluator: #für map2x nicht genutzt
     def __init__(self):
         self.newPoint = [gps.getValues()[0], gps.getValues()[2]]
         self.lastPoint = [gps.getValues()[0], gps.getValues()[2]]
@@ -221,7 +223,7 @@ class GPSEvaluator:
 class MapManager: #NICHT GENUTZT
     pass
 
-class MappingBase:
+class MappingBase: #für map2x nicht genutzt
     
     def __init__(self):
         
@@ -273,7 +275,7 @@ class MappingBase:
         
     
 
-class WorldMapping(MappingBase):
+class WorldMapping(MappingBase): #für map2x nicht genutzt
     def __init__(self):
         super().__init__()
         
@@ -360,23 +362,25 @@ class MotionController:
         z = gps.getValues()[2]
         _, _, yaw = inertialUnit.getRollPitchYaw()
         rotation = (round(math.degrees(yaw) / 90) * 90) % 360
+
+		tileX,tileZ = MotionController.getTile(x,z)
         if rotation == 0:
-            goalX = round(x / distanceTile) * distanceTile
-            goalZ = round(z / distanceTile) * distanceTile - distanceTile
+            goalX = tileX
+            goalZ = tileZ - distanceTile
         elif rotation == 90:
-            goalX = round(x / distanceTile) * distanceTile - distanceTile
-            goalZ = round(z / distanceTile) * distanceTile
+            goalX = tileX - distanceTile
+            goalZ = tileZ
         elif rotation == 180:
-            goalX = round(x / distanceTile) * distanceTile
-            goalZ = round(z / distanceTile) * distanceTile + distanceTile
+            goalX = tileX
+            goalZ = tileZ + distanceTile
         elif rotation == 270:
-            goalX = round(x / distanceTile) * distanceTile + distanceTile
-            goalZ = round(z / distanceTile) * distanceTile
+            goalX = tileX + distanceTile
+            goalZ = tileZ
 
         startX = x
         startZ = z
 
-        distanceLeft = math.sqrt(abs(goalX - x) + abs(goalZ - z))
+        distanceLeft = math.sqrt((goalX - x)**2 + (goalZ - z)**2) 
 
         while distanceLeft > precisionMoving:
             x = gps.getValues()[0]
@@ -385,13 +389,24 @@ class MotionController:
             if ((x - startX) * (goalX - startX) + (z - startZ) * (goalZ - startZ) >= (goalX - startX) ** 2 + (goalZ - startZ) ** 2):
                 break
 
-            distanceLeft = math.sqrt(abs(goalX - x)+ abs(goalZ - z))
+            distanceLeft = math.sqrt((goalX - x)**2 + (goalZ - z)**2)
             moveDoneProzent = (1 - distanceLeft / distanceTile)**10
             moveSpeed = min(6.28, 6.28 - 6.03 * (3 * moveDoneProzent**2 - 2 * moveDoneProzent**3))
             MotionController.forward(moveSpeed)
             if robot.step(timestep) == -1:
                 break
         MotionController.stop()
+		
+    def getTile(x,z):
+        tileX = round(x / distanceTile) * distanceTile
+        tileZ = round(z / distanceTile) * distanceTile
+        return [tileX, tileZ]
+
+    def get2xMapCoordinates(x, z): #NEU
+        mapX2x, mapZ2x = MotionController.getTile(x - startPosX, z - startPosZ)
+        mapX2x = round(mapX2x / distanceTile * 2 + 1)
+        mapZ2x = round(mapZ2x / distanceTile * 2 + 1)
+        return [mapX2x, mapZ2x]
 
     def setDegreeRotation(degree):
         global yaw
@@ -902,7 +917,7 @@ class CamEvaluator:
 camE = CamEvaluator()    
 
 
-class Strategy1: #NEU
+class Strategy1: #kann keine 180° drehung
     def step():
         if LidarEvaluator.checkFrontWall() == False: 
             MotionController.moveStep()
@@ -913,7 +928,7 @@ class Strategy1: #NEU
             MotionController.ninetyDegreeRotation("right")
             MotionController.moveStep()
 
-class RightHandStrategy: #NEU
+class RightHandStrategy: #kann keine 180° drehung
     def step():
         if LidarEvaluator.checkRightWall() == False:
             MotionController.ninetyDegreeRotation("right")
@@ -924,56 +939,107 @@ class RightHandStrategy: #NEU
             MotionController.ninetyDegreeRotation("left")
             MotionController.moveStep()
 
+class MapingFullWalls: #NEU
+
+    def addWallsToArray(direction, i, mapX2x, mapZ2x):
+        global yaw
+        _, _, yaw = inertialUnit.getRollPitchYaw()
+        rotation = (round((math.degrees(yaw) + direction) / 90) * 90) % 360
+
+        if rotation == 0:
+            map2x[mapZ2x - 1][mapX2x] = i
+        elif rotation == 90:
+            map2x[mapZ2x][mapX2x - 1] = i
+        elif rotation == 180:
+            map2x[mapZ2x + 1][mapX2x] = i
+        elif rotation == 270:
+            map2x[mapZ2x][mapX2x + 1] = i
+
+
+    def addTileToArray():
+        mapX2x, mapZ2x = MotionController.get2xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
+        
+        if mapX2x < 1:
+            MapingFullWalls.expandLeft2x()
+            mapX2x, mapZ2x = MotionController.get2xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
+
+        if mapZ2x < 1:
+            MapingFullWalls.expandUp2x()
+            mapX2x, mapZ2x = MotionController.get2xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
+
+        if mapZ2x >= len(map2x):
+            MapingFullWalls.expandDown2x()
+
+        if mapX2x >= len(map2x[0]):
+            MapingFullWalls.expandRight2x()
+
+        map2x[mapZ2x][mapX2x] = 5
+        if LidarEvaluator.checkFrontWall() == True: #front
+            MapingFullWalls.addWallsToArray(0, 1, mapX2x, mapZ2x)
+        else:
+            MapingFullWalls.addWallsToArray(0, 2, mapX2x, mapZ2x)
+
+        if LidarEvaluator.checkRightWall() == True: #right
+            MapingFullWalls.addWallsToArray(270, 1, mapX2x, mapZ2x)
+        else:
+            MapingFullWalls.addWallsToArray(270, 2, mapX2x, mapZ2x)
+
+        if LidarEvaluator.checkBackWall() == True: #back
+            MapingFullWalls.addWallsToArray(180, 1, mapX2x, mapZ2x)
+        else:
+            MapingFullWalls.addWallsToArray(180, 2, mapX2x, mapZ2x)
+
+        if LidarEvaluator.checkLeftWall() == True: #left
+            MapingFullWalls.addWallsToArray(90, 1, mapX2x, mapZ2x)
+        else:
+            MapingFullWalls.addWallsToArray(90, 2, mapX2x, mapZ2x)
+
+
+        print(f"Tile: ({(mapX2x - 1) / 2}, {(mapZ2x - 1) / 2})")
+
+        
+
+    def expandRight2x():
+        for row in map2x:
+            row.append(-1)
+            row.append(-1)
+    
+    def expandLeft2x():
+        global startPosX
+        for row in map2x:
+            row.insert(0, -1)
+            row.insert(0, -1)
+        startPosX -= distanceTile
+
+    def expandDown2x():
+        map2x.append([-1] * len(map2x[0]))
+        map2x.append([-1] * len(map2x[0]))
+    
+    def expandUp2x():
+        global startPosZ
+        map2x.insert(0, [-1] * len(map2x[0]))
+        map2x.insert(0, [-1] * len(map2x[0]))
+        startPosZ -= distanceTile
+
+    def printMap2x():
+        for row in map2x:
+            print(row)
+
 MotionController.stop()
 delayTicks(5)
+startPosX,startPosZ = MotionController.getTile(gps.getValues()[0],gps.getValues()[2]) #NEU
+map2x = [  #NEU
+    [-1, -1, -1,],
+    [-1, -1, -1,],
+    [-1, -1, -1,],
+]
 #areaOneMap = RoomMapping(1)
 #worldMap = WorldMapping()
-strategy = RightHandStrategy() 
 lidarEv = LidarEvaluator()
 gpsEv = GPSEvaluator()
-usEv = UsSensorEvaluator()
 
-
-'''
 while robot.step(timestep) != -1:
-    if gpsEv.stuck():
-        print("Stuck")
-        MotionController.backward()
-        delay(50)
-        MotionController.ninetyDegreeRotation("left")
-    
-    usEv.updateHole()
-    if usEv.holeInFront:
-        if usEv.checkHoleInFront():
-            MotionController.ninetyDegreeRotation("left")
-    
-    if ColorSensor.checkHole():
-        #behandle Loch als Wand
-        MotionController.backward()
-        delay(50)
-        MotionController.ninetyDegreeRotation("left")
-        MotionController.forward()
-        
-        if gpsEv.stuck():
-            MotionController.backward()
-            delay(50)
-            MotionController.ninetyDegreeRotation("left")
-           
-        MotionController.forward()
-        delay(2000)
-        
-    camE.check()
-    MotionController.forward()
-    lidarEv.checkleftRotation()
-    if lidarEv.leftRotation == False and lidarEv.checkNoLeftWall():
-        MotionController.ninetyDegreeRotation("left")
-        lidarEv.leftRotation = True
-    elif LidarEvaluator.checkFrontLeftWall():
-        MotionController.ninetyDegreeRotation("right")
-    elif LidarEvaluator.checkFrontRightWall():
-        MotionController.ninetyDegreeRotation("left")
-    elif LidarEvaluator.checkFrontWall():
-        MotionController.ninetyDegreeRotation("left")
-        '''
-while robot.step(timestep) != -1:
-    strategy.step()
+    print("--------------")
+    MapingFullWalls.addTileToArray()
+    RightHandStrategy.step()
+    MapingFullWalls.printMap2x()
