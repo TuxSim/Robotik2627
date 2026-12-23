@@ -16,6 +16,9 @@ snapToGrid= True
 roll = 0
 pitch = 0
 yaw = 0
+
+holeTiles = []
+
 distanceTile=0.12
 precisionMoving=0.005
 precisionRotation= math.radians(0.5)
@@ -65,8 +68,6 @@ class SensorBase: #NICHT GENUTZT
     pass
 
 class UsSensorEvaluator:
-    def __init__(self):
-        self.holeInFront = False
 
     def updateHole(self):
         if distanceSensor.getValue()>0.79:
@@ -80,7 +81,7 @@ class UsSensorEvaluator:
         elif distanceSensor.getValue()<0.2:
                   print("kein Loch")
                   self.holeInFront = False
-
+#zefiq
 class ColorSensor:
     
     def readColor():
@@ -360,19 +361,21 @@ class MotionController:
         z = gps.getValues()[2]
         _, _, yaw = inertialUnit.getRollPitchYaw()
         rotation = (round(math.degrees(yaw) / 90) * 90) % 360
+        
+        tileX,tileZ = MotionController.getTile(x,z)
         if rotation == 0:
-            goalX = round(x / distanceTile) * distanceTile
-            goalZ = round(z / distanceTile) * distanceTile - distanceTile
+            goalX = tileX
+            goalZ = tileZ - distanceTile
         elif rotation == 90:
-            goalX = round(x / distanceTile) * distanceTile - distanceTile
-            goalZ = round(z / distanceTile) * distanceTile
+            goalX = tileX - distanceTile
+            goalZ = tileZ
         elif rotation == 180:
-            goalX = round(x / distanceTile) * distanceTile
-            goalZ = round(z / distanceTile) * distanceTile + distanceTile
+            goalX = tileX
+            goalZ = tileZ + distanceTile
         elif rotation == 270:
-            goalX = round(x / distanceTile) * distanceTile + distanceTile
-            goalZ = round(z / distanceTile) * distanceTile
-
+            goalX = tileX + distanceTile
+            goalZ = tileZ
+            
         startX = x
         startZ = z
 
@@ -408,7 +411,11 @@ class MotionController:
             rotation = yaw % (2 * math.pi)  
             remainingAngle = (rotation - math.radians(degree)) % (2*math.pi)
         MotionController.stop()
-
+        
+    def getTile(x,z):
+        tileX = round(x / distanceTile) * distanceTile
+        tileZ = round(z / distanceTile) * distanceTile
+        return [tileX, tileZ]
     
     def forward(speed=drive_speed):
         wheel1.setVelocity(speed)
@@ -976,5 +983,5 @@ while robot.step(timestep) != -1:
         MotionController.ninetyDegreeRotation("left")
         '''
 while robot.step(timestep) != -1:
-    strategy.step()
+    RightHandStrategy.step()
 
