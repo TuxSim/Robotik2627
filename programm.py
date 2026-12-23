@@ -6,85 +6,55 @@ import math
 import struct # Use the struct module in order to pack the message sent to the Main Supervisor
 import cv2
 
-#"FEHER" / "NICHT GENUTZT" / "DUPCODE" nutzen um an stellen zu gelanden die nicht genutzt sind, oder wo ein fehler ist
-# mapping gibt es in 3 stellen, einmal in MappingBase / WorldMappin, in MotionController und raus commentiert in worldMap = WorldMapping()
-# alle robot.step(timestep) == 0 checks sind falsch weil wenn die simulation ended gibt es -1 zurück, nicht 0
 
-debug = True
-# Die Zeit für einen Simulationsschritt des Simulators wird gesetzt
+
+debug = True 
 timestep = 32            
-
-# Die maximale Geschwindigkeit ist für den Roboter vorgegeben (geht aus der Dokumentation des Roboter hervor). Hier wird sie einer Variable zugewiesen 
-max_velocity = 6.28      
-
-# Ein Roboter-Objekt wird erstellt
-robot = Robot()
-
-receiver = robot.getDevice("receiver") # Retrieve the receiver and emitter by device name
-emitter = robot.getDevice("emitter")
-
-receiver.enable(timestep) # Enable the receiver. Note that the emitter does not need to call enable()
-
-
-#Definiere die Räder
-wheel1 = robot.getDevice("wheel1 motor")   #Ein Objekt des Motors des linken Rades wird erstellt
-wheel2 = robot.getDevice("wheel2 motor")   #Ein Objekt des Motors des rechten Rades wird erstellt
-
-#Setzte die Motoren der Räder auf unendliche Roration, d. h. die Räder hören nicht auf zu drehen, fallls mit einer bestimmten Geschwindigkeit angestellt wurden 
-wheel1.setPosition(float("inf"))       
-wheel2.setPosition(float("inf"))
-
-rotationsSensorLinks = wheel1.getPositionSensor()    # Encoder initialization
-rotationsSensorRechts = wheel2.getPositionSensor()
-
-#Aktiviere die Rotationssensoren (ACHTUNG: Alle Sensoren müssen aktiviert werden, damit man sie nutzen kann).
-rotationsSensorLinks.enable(timestep)   
-rotationsSensorRechts.enable(timestep)
-
-lidar = robot.getDevice("lidar") # Step 2: Retrieve the sensor, named "lidar", from the robot. Note that the sensor name may differ between robots.
-lidar.enable(timestep) # Step 3: Enable the sensor, using the timestep as the update rate
-
-distanceSensor = robot.getDevice("distance sensor1")
-distanceSensor.enable(timestep)
-
-#Definiere den GPS-Sensor
-gps = robot.getDevice("gps")
-
-#Definiere den Farbsensor
-colorSensor = robot.getDevice("colour_sensor")
-
-inertialUnit = robot.getDevice("inertial_unit")
-
-inertialUnit.enable(timestep)
-
-#Aktiviere den GPS-Sensor
-gps.enable(timestep)
-
-#Aktiviere den Farbsensor
-colorSensor.enable(timestep) 
-
-cam_c:Camera = robot.getDevice("camera2")
-cam_r:Camera = robot.getDevice("camera3")
-# cam_l:Camera = robot.getDevice("camera1")
-
-cam_c.enable(timestep)
-cam_r.enable(timestep)
-# cam_l.enable(timestep)
-
-#Die Startzeit für den Roboter wird gespeichert. Damit kann man später ausrechnen, wie lange der Roboter schon aktiv ist und wieviel Zeit verbleibt.
-startZeit = robot.getTime()
-
-drive_speed = 6.0 
-
-snapToGrid= True
+max_velocity = 6.28
 drive_speed = max_velocity
+snapToGrid= True
 roll = 0
 pitch = 0
 yaw = 0
 distanceTile=0.12
-precisionMoving=0.01
+precisionMoving=0.005
 precisionRotation= math.radians(0.5)
+
+robot = Robot()
+receiver = robot.getDevice("receiver") 
+emitter = robot.getDevice("emitter")
+receiver.enable(timestep)
+wheel1 = robot.getDevice("wheel1 motor") 
+wheel2 = robot.getDevice("wheel2 motor")  
+wheel1.setPosition(float("inf"))       
+wheel2.setPosition(float("inf"))
+rotationsSensorLinks = wheel1.getPositionSensor()  
+rotationsSensorRechts = wheel2.getPositionSensor()
+rotationsSensorLinks.enable(timestep)   
+rotationsSensorRechts.enable(timestep)
+lidar = robot.getDevice("lidar")
+lidar.enable(timestep)
+distanceSensor = robot.getDevice("distance sensor1")
+distanceSensor.enable(timestep)
+gps = robot.getDevice("gps")
+colorSensor = robot.getDevice("colour_sensor")
+inertialUnit = robot.getDevice("inertial_unit")
+inertialUnit.enable(timestep)
+gps.enable(timestep)
+colorSensor.enable(timestep) 
+cam_c:Camera = robot.getDevice("camera2")
+cam_r:Camera = robot.getDevice("camera3")
+# cam_l:Camera = robot.getDevice("camera1")
+cam_c.enable(timestep)
+cam_r.enable(timestep)
+# cam_l.enable(timestep)
+startZeit = robot.getTime()
     
+
+def delayTicks(ticks):  #NEU
+    for i in range (ticks):
+        robot.step(timestep)
+
 def delay(time:int):
 	initTime = robot.getTime()
 	while robot.step(timestep) != -1:
@@ -134,74 +104,21 @@ class ColorSensor:
                 
                 return True
 
-class LidarEvaluator: #FEHLER die hälfte nutzt (self) und die andere hälfte nicht
-    def __init__(self):
-        self.leftRotation = False
-        
-    def checkleftRotation(self):
-        rangeImage = lidar.getRangeImage()
-        if self.leftRotation == True and round(rangeImage[1024], 3) <0.069: #bleibt solange im Modus "nach links gedreht,"" bis man links an einer Wand vorbeigefahren ist
-            self.leftRotation = False
 
-    
-    def checkNoLeftWall(self):
-        rangeImage = lidar.getRangeImage(); # Step 4: Retrieve the range image      
-        if  (round(rangeImage[1024], 3)) >0.1 and (round(rangeImage[1067], 3)) >0.1 and (round(rangeImage[1494], 3))>0.1 and self.leftRotation == False:
-            print('keine Wand links')
-            print('lv:'+str(round(rangeImage[1067],3)) + " ", end='')
-            print('l'+str(round(rangeImage[1152],3)) + " ", end='')
-            print('lh:'+str(round(rangeImage[1494],3)) + " ", end='')
-            return True
-        
+class LidarEvaluator: #NEU
     def checkFrontWall():
-        rangeImage = lidar.getRangeImage(); # Step 4: Retrieve the range image
-        if (round(rangeImage[1152], 3)) < 0.069 and (round(rangeImage[1142], 3)) < 0.08 and (round(rangeImage[1162], 3)) < 0.08:
-            print('Wand vorne')
-            print(str(round(rangeImage[1152],3)) + " ", end='')
-            return True
-        
-    def checkLeftWall():
-        rangeImage = lidar.getRangeImage(); # Step 4: Retrieve the range image
-        if (round(rangeImage[1152], 3)) < 0.069:
-            print('Wand vorne')
-            print(str(round(rangeImage[1024],3)) + " ", end='')
-            return True
-        
+        return lidar.getLayerRangeImage(0)[128] < 0.15
+
     def checkRightWall():
-        rangeImage = lidar.getRangeImage(); # Step 4: Retrieve the range image
-        if(round(rangeImage[1280], 3)) <0.069:
-            print('Wand rechts')
-            print(str(round(rangeImage[1152],3)) + " ", end='')
-            return True
-        
-    def checkLeftFrontWall():
-        rangeImage = lidar.getRangeImage(); # Step 4: Retrieve the range image
-        if (round(rangeImage[1067],3))<0.059:
-            print('Wand links-vorne')
-            print('lv:'+str(round(rangeImage[1067],3)) + " ", end='')
-            return True
-        
-    def checkFrontLeftWall():
-        rangeImage = lidar.getRangeImage(); # Step 4: Retrieve the range image
-        if (round(rangeImage[1109],3))<0.059:
-            print('Wand vorne-links')
-            print('vl:'+str(round(rangeImage[1109],3)) + " ", end='')
-            return True
-        
-    def checkRightFrontWall():
-        rangeImage = lidar.getRangeImage(); # Step 4: Retrieve the range image
-        if (round(rangeImage[1237],3))<0.06:
-            print('Wand rechts-vorne')
-            print('rv:'+str(round(rangeImage[1237],3)) + " ", end='')
-            return True
-        
-    def checkFrontRightWall():
-        rangeImage = lidar.getRangeImage(); # Step 4: Retrieve the range image 
-        if (round(rangeImage[1195],3))<0.06:
-            print('Wand vorne-rechts')
-            print('vr:'+str(round(rangeImage[1195],3)) + " ", end='')   
-            return True
-            
+        return lidar.getLayerRangeImage(0)[256] < 0.15
+
+    def checkBackWall():
+        return lidar.getLayerRangeImage(0)[384] < 0.15
+
+    def checkLeftWall():
+        return lidar.getLayerRangeImage(0)[0] < 0.15
+
+
 class EmitterCommunicator:
     def signalEoP():
         emitter.send(bytes('E', "utf-8")) # Send the letter 'E' to signify exit
@@ -282,45 +199,6 @@ class ReceiverCommunicator:
 
 class BaseStrategy: #NICHT GENUTZT
     pass
-
-class LeftHandStrategy(BaseStrategy): #instanziert aber NICHT WEITER GENUTZT
-    
-    def __init__(self):
-        self.leftRotation = False
-    
-    def followPath(self):
-        rangeImage = lidar.getRangeImage(); # Step 4: Retrieve the range image      
-        #überprüfe vorne und vorne auf linker sowie rechter Seite
-
-
-        if self.leftRotation == True and round(rangeImage[1024], 3) <0.069: #bleibt solange im Modus "nach links gedreht,"" bis man links an einer Wand vorbeigeMotionControllern ist
-            self.leftRotation = False
-
-        
-        if  LidarEvaluator.checkLeftWall() and self.leftRotation == False:
-            MotionController.ninetyDegreeRotation("left")
-            self.leftRotation = True
-
-        elif LidarEvaluator.checkFrontWall():
-            MotionController.ninetyDegreeRotation("right")
-
-        elif LidarEvaluator.checkRightWall():
-            MotionController.ninetyDegreeRotation("left")
-            
-        else:
-            while LidarEvaluator.checkLeftFrontWall() and robot.step(timestep) != -1:#links-vorne
-                MotionController.turnRight()            
-
-            while LidarEvaluator.checkFrontLeftWall() and robot.step(timestep) != -1:#vorne liks
-                MotionController.turnRight()
-
-            while LidarEvaluator.checkRightFrontWall() and robot.step(timestep) != -1:#rechts-vorne
-                MotionController.turnLeft()
-                
-            while LidarEvaluator.checkFrontRightWall() and robot.step(timestep) != -1:#vorne-rechts
-                MotionController.turnLeft()
-                
-            print('drehen abgeschlossen')
 
 class MapStrategy(BaseStrategy): #NICHT GENUTZT
     pass
@@ -476,7 +354,7 @@ class WorldMapping(MappingBase):
 
 class MotionController: 
 
-    def moveStep(): #geht von perfekten felder bewegungen aus
+    def moveStep(): #NEU geht von perfekten feldern bewegungen aus 
         global yaw
         x = gps.getValues()[0]
         z = gps.getValues()[2]
@@ -494,11 +372,20 @@ class MotionController:
         elif rotation == 270:
             goalX = round(x / distanceTile) * distanceTile + distanceTile
             goalZ = round(z / distanceTile) * distanceTile
-        distanceLeft = math.sqrt((goalX - x) ** 2 + (goalZ - z) ** 2)
+
+        startX = x
+        startZ = z
+
+        distanceLeft = math.sqrt(abs(goalX - x) + abs(goalZ - z))
+
         while distanceLeft > precisionMoving:
             x = gps.getValues()[0]
             z = gps.getValues()[2]
-            distanceLeft = math.sqrt((goalX - x) ** 2 + (goalZ - z) ** 2)
+
+            if ((x - startX) * (goalX - startX) + (z - startZ) * (goalZ - startZ) >= (goalX - startX) ** 2 + (goalZ - startZ) ** 2):
+                break
+
+            distanceLeft = math.sqrt(abs(goalX - x)+ abs(goalZ - z))
             moveDoneProzent = (1 - distanceLeft / distanceTile)**10
             moveSpeed = min(6.28, 6.28 - 6.03 * (3 * moveDoneProzent**2 - 2 * moveDoneProzent**3))
             MotionController.forward(moveSpeed)
@@ -1015,10 +902,33 @@ class CamEvaluator:
 camE = CamEvaluator()    
 
 
-delay(100)
+class Strategy1: #NEU
+    def step():
+        if LidarEvaluator.checkFrontWall() == False: 
+            MotionController.moveStep()
+        elif LidarEvaluator.checkLeftWall() == False:
+            MotionController.ninetyDegreeRotation("left")
+            MotionController.moveStep()
+        elif LidarEvaluator.checkRightWall() == False:
+            MotionController.ninetyDegreeRotation("right")
+            MotionController.moveStep()
+
+class RightHandStrategy: #NEU
+    def step():
+        if LidarEvaluator.checkRightWall() == False:
+            MotionController.ninetyDegreeRotation("right")
+            MotionController.moveStep()
+        elif LidarEvaluator.checkFrontWall() == False:
+            MotionController.moveStep()
+        elif LidarEvaluator.checkLeftWall() == False:
+            MotionController.ninetyDegreeRotation("left")
+            MotionController.moveStep()
+
+MotionController.stop()
+delayTicks(5)
 #areaOneMap = RoomMapping(1)
 #worldMap = WorldMapping()
-strategy = LeftHandStrategy() #instanziert aber NICHT WEITER GENUTZT
+strategy = RightHandStrategy() 
 lidarEv = LidarEvaluator()
 gpsEv = GPSEvaluator()
 usEv = UsSensorEvaluator()
@@ -1066,6 +976,4 @@ while robot.step(timestep) != -1:
         MotionController.ninetyDegreeRotation("left")
         '''
 while robot.step(timestep) != -1:
-    MotionController.moveStep()
-    MotionController.ninetyDegreeRotation("right")
-    #fährt in einem 2x2 im viereck
+    strategy.step()
