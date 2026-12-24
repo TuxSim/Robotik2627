@@ -4,7 +4,7 @@ Repository for participation at the Robocup 2027 in the category Rescue Simulati
 
 ## Team
 
-Our team consists of three members: Bastian, Jasen, Jonas and Luis. This project is being developed as part of our participation in the robotics club at our school in Rahden.
+Our team consists of four members: Bastian, Jasen, Jonas and Luis. This project is being developed as part of our participation in the robotics club at our school in Rahden.
 
 ## Competition
 
