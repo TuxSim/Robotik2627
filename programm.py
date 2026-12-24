@@ -106,18 +106,20 @@ class ColorSensor:
                 return True
 
 
-class LidarEvaluator:
+class LidarEvaluator: #jetzt überprüft es nicht nur die exakte richtung, sondern auch jeweils 15 indexe vor oder zurück
+
     def checkFrontWall():
-        return lidar.getLayerRangeImage(0)[128] < 0.15
+        return lidar.getLayerRangeImage(0)[113] < 0.15 or lidar.getLayerRangeImage(0)[128] < 0.15 or lidar.getLayerRangeImage(0)[143] < 0.15
 
     def checkRightWall():
-        return lidar.getLayerRangeImage(0)[256] < 0.15
+        return lidar.getLayerRangeImage(0)[241] < 0.15 or lidar.getLayerRangeImage(0)[256] < 0.15 or lidar.getLayerRangeImage(0)[271] < 0.15
 
     def checkBackWall():
-        return lidar.getLayerRangeImage(0)[384] < 0.15
+        return lidar.getLayerRangeImage(0)[369] < 0.15 or lidar.getLayerRangeImage(0)[384] < 0.15 or lidar.getLayerRangeImage(0)[399] < 0.15
 
     def checkLeftWall():
-        return lidar.getLayerRangeImage(0)[0] < 0.15
+        return lidar.getLayerRangeImage(0)[497] < 0.15 or lidar.getLayerRangeImage(0)[0] < 0.15 or lidar.getLayerRangeImage(0)[15] < 0.15
+
 
 
 class EmitterCommunicator:
