@@ -113,19 +113,31 @@ class ColorSensor:
                 return True
 
 
-class LidarEvaluator: #überprüft nicht nur die exakte richtung, sondern auch jeweils 15 indexe vor oder zurück
+class LidarEvaluator: #jetzt überprüft es nicht nur die exakte richtung, sondern auch jeweils 20 indexe vor oder zurück
+
+    def checkWall(a,b,c):
+        if lidar.getLayerRangeImage(0)[a] < 0.08 and lidar.getLayerRangeImage(0)[c] < 0.08:
+            return 1
+        elif lidar.getLayerRangeImage(0)[a] < 0.08:
+            return 2
+        elif lidar.getLayerRangeImage(0)[c] < 0.08: 
+            return 3
+        elif lidar.getLayerRangeImage(0)[b] < 0.08:
+            return 1
+        else:
+            return 0
 
     def checkFrontWall():
-        return lidar.getLayerRangeImage(0)[113] < 0.15 or lidar.getLayerRangeImage(0)[128] < 0.15 or lidar.getLayerRangeImage(0)[143] < 0.15
+        return LidarEvaluator.checkWall(108,128,148)
 
     def checkRightWall():
-        return lidar.getLayerRangeImage(0)[241] < 0.15 or lidar.getLayerRangeImage(0)[256] < 0.15 or lidar.getLayerRangeImage(0)[271] < 0.15
+        return LidarEvaluator.checkWall(236,256,276)
 
     def checkBackWall():
-        return lidar.getLayerRangeImage(0)[369] < 0.15 or lidar.getLayerRangeImage(0)[384] < 0.15 or lidar.getLayerRangeImage(0)[399] < 0.15
+        return LidarEvaluator.checkWall(364,384,404)
 
     def checkLeftWall():
-        return lidar.getLayerRangeImage(0)[497] < 0.15 or lidar.getLayerRangeImage(0)[0] < 0.15 or lidar.getLayerRangeImage(0)[15] < 0.15
+        return LidarEvaluator.checkWall(492,0,20)
 
 
 
@@ -417,27 +429,15 @@ class CamEvaluator:
         or_img:np.ndarray = img.copy()      # Originalbild sichern
         o2_img:np.ndarray = img.copy()      # Originalbild sichern
         img:cv2.Mat = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) # Grayscale image
-        #if saveImages:
-            #cv2.imwrite(imagePath + "grayscale.png", img)
-        #    pass
         img, thresh = cv2.threshold(img, 120, 255, cv2.THRESH_BINARY_INV) # Inverse threshold image (0-80 -> white; 80-255 -> black)
         contours, hierarchy = cv2.findContours(thresh, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE) # Find all shapes within thresholded image
-        #if debug:                     #120 -255                      #cv2.CHAIN_APPROX_NONE  #SIMPLE
-            #pass
-            #print(len(contours)) #gibt wieder wie oft wir auf ein Bild prüfen  
-        #if saveImages:
-        #   cam_r.saveImage(imagePath + ".png", 100)
-        #  cv2.drawContours(or_img, contours, -1, (0, 255, 0), 3)  # Erst einzeichnen und dann als Bild speichern (Vergleichsbild zu Image.png)
-            #cv2.imwrite(imagePath + "_contours.png", or_img)
             
         for cnt in contours:
             x, y, w, h = cv2.boundingRect(cnt)   # Find width and height of contour
             contArea = cv2.contourArea(cnt)   # Area covered by the shape
             ratio = w / h    # Calculate width to height ratio of contour
             
-            # Wenn Kamera auf Bild zeigt: contArea > 400 and contArea < 900 and ratio > 0.5 and ratio < 1.5
-            #if contArea > 200 and contArea < 900 and ratio > 0.5 and ratio < 1.5 and (x != 0 and y != 0 and x+w != 64 and y+h != 40):
-            if ((contArea > 90 and contArea < 900 and ratio > 0.5 and ratio < 1.5) or ( contArea > 35 and ratio > 0.95 and ratio < 1.05)) : #sand (x != 0 and y != 0 and x+w != 64):  # y+h != 40)
+            if ((contArea > 90 and contArea < 900 and ratio > 0.5 and ratio < 1.5) or ( contArea > 35 and ratio > 0.95 and ratio < 1.05)) :
                 if debug:
                     print("Bild x;y: " + str(x) + ";" + str(y) + "  w;h: " + str(w) + ";" + str(h))
                     print("Flaeche: " + str(contArea))
@@ -448,7 +448,6 @@ class CamEvaluator:
                 print("Farben auf Kamera: " + str(colours))
                 if colours == [0,0,0,0]: return ""
                 
-                #timeNew = com.timeLeft
                 return [x, y, w, h, contArea, ratio]
             else:
                 if debug:
@@ -468,20 +467,16 @@ class CamEvaluator:
         if img_side == "c": 
             colours:list = CamEvaluator.countColour(CamEvaluator.getImage(cam_c))
             img_c = CamEvaluator.getImage(cam_c)
-            #print("Farben auf Kamera 'C': " + str(colours))
         
             robot.step(timestep)
             delay(1000)
-            if(not self.scanSide(img_c, "c")):         # Wenn nicht 1px weiß in der Mitte
-                #das Bewegen raus und schauen,dass das mithilfe der Lidarwerten vergleichen
-                if self.scanWhite(self.crop_pos(img_c, 6, 20)):      # Weiß links mitte
-                    #bewegen.drehe_links()
+            if(not self.scanSide(img_c, "c")):
+                if self.scanWhite(self.crop_pos(img_c, 6, 20)):
                     j = 0
                     while robot.step(timestep) == 0 and not self.scanSide(img_c, "c") and j < 41:
                         img_c = CamEvaluator.getImage(cam_c)
                         j += 1
-                elif self.scanWhite(self.crop_pos(img_c, 60, 20)):    # Weiß rechts mitte
-                    #bewegen.drehe_rechts()
+                elif self.scanWhite(self.crop_pos(img_c, 60, 20)):
                     j = 0
                     while robot.step(timestep) == 0 and not self.scanSide(img_c, "c") and j < 41:
                         img_c = CamEvaluator.getImage(cam_c)
@@ -494,32 +489,23 @@ class CamEvaluator:
             sign:str = self.getsign(colours)
             if (sign != ""):
               pass
-              #com.send(sign)
 
             MotionController.forward()
             delay(500)
 
         if img_side == "r": 
-            #bewegen.abstand()
-            #print("drehe")
-            #print("L: vl:" + str(round(rangeImage[1088],3)) + "hl:" + str(round(rangeImage[1472],3)) + "vr" + str(round(rangeImage[1216],3)) + "vl" + str(round(rangeImage[1344],3)))
-            
             colours:list = CamEvaluator.countColour(CamEvaluator.getImage(cam_r))
             img_r = CamEvaluator.getImage(cam_r)
-            #print("Farben auf Kamera 'R': " + str(colours))
         
             robot.step(timestep)
             delay(1000)
-            if(not self.scanSide(img_r, "r")):         # Wenn nicht 1px weiß in der Mitte
-                # das Bewegen raus und schauen, dass das mithilfe der Lidarwerte vergleicht
-                if self.scanWhite(self.crop_pos(img_r, 6, 20)):      # Weiß links mitte
-                    #bewegen.drehe_links()
+            if(not self.scanSide(img_r, "r")):
+                if self.scanWhite(self.crop_pos(img_r, 6, 20)):
                     j = 0
                     while robot.step(timestep) == 0 and not self.scanSide(img_r, "r") and j < 41:
                         img_c = CamEvaluator.getImage(cam_r)
                         j += 1
-                elif self.scanWhite(self.crop_pos(img_r, 60, 20)):    # Weiß rechts mitte
-                    #bewegen.drehe_rechts()
+                elif self.scanWhite(self.crop_pos(img_r, 60, 20)):
                     j = 0
                     while robot.step(timestep) == 0 and not self.scanSide(img_r, "r") and j < 41:
                         img_r = CamEvaluator.getImage(cam_r)
@@ -532,67 +518,28 @@ class CamEvaluator:
             sign:str = self.getsign(colours)
             if (sign != ""):
               pass
-              #com.send(sign)
             
             MotionController.forward()
             delay(500)
 
         if img_side == "l": 
-            #bewegen.abstand()
-            #print("drehe")
-            #print("L: vl:" + str(round(rangeImage[1088],3)) + "hl:" + str(round(rangeImage[1472],3)) + "vr" + str(round(rangeImage[1216],3)) + "vl" + str(round(rangeImage[1344],3)))
-            # colours:list = CamEvaluator.countColour(CamEvaluator.getImage(cam_l))
-            # img_l = CamEvaluator.getImage(cam_l)
-            #print("Farben auf Kamera 'C': " + str(colours))
-        
             robot.step(timestep)
             delay(1000)
-         #   if(not self.scanSide(img_l, "l")):         # Wenn nicht 1px weiß in der Mitte
-                # das Bewegen raus und schauen, dass das mithilfe der Lidarwerte vergleicht
-             #   if self.scanWhite(self.crop_pos(img_l, 6, 20)):      # Weiß links mitte
-                    #bewegen.drehe_links()
-              #      j = 0
-               # +     while robot.step(timestep) == 0 and not self.scanSide(img_l, "l") and j < 41:
-                        # img_c = CamEvaluator.getImage(cam_l)
-                #        j += 1
-                # elif self.scanWhite(self.crop_pos(img_l, 60, 20)):    # Weiß rechts mitte
-                    #bewegen.drehe_rechts()
-                   # j = 0
-                    # while robot.step(timestep) == 0 and not self.scanSide(img_l, "l") and j < 41:
-                        # img_l = CamEvaluator.getImage(cam_l)
-                    #    j += 1
-
             MotionController.stop()
             robot.step(timestep)
             delay(2000)
-        
             sign:str = self.getsign(colours)
             if (sign != ""):
               pass
-              #com.send(sign)
             
             MotionController.forward()
             delay(500)
 
     def getsign(self, colours:list) -> str:
-        
-        """
-        teil_a:(teil | None) = karte.getTeil(int(bewegen.kästchen_x_Richtung()), int(bewegen.kästchen_z_Richtung()))
-        if (teil_a == None): 
-            print("Koordinate unbekannt!!!")
-        else:
-            if teil_a.victims != "":     
-                return ""
-        """
-
-        #rangeImage = lidar.getRangeImage(); # Step 4: Retrieve the range image  #FEHLER alle 3 laufen durch, deswegen wird abst immer als rechtester cam wert gesetzt
-        if cam_c: #and round(rangeImage[1152] ,3) < 0.5: 
+        if cam_c:
             img_c = CamEvaluator.getImage(cam_c)
             abst = self.abstand_c(img_c) 
-        # if cam_l : #and round(rangeImage[1024] ,3) < 0.5: 
-        #     img_l = CamEvaluator.getImage(cam_l)
-        #    abst = self.abstand_l(img_l)
-        if cam_r: # and round(rangeImage[1280] ,3) < 0.5:
+        if cam_r:
             img_r = CamEvaluator.getImage(cam_r)
             abst = self.abstand_r(img_r)
 
@@ -603,14 +550,12 @@ class CamEvaluator:
         if (abst[0] + abst[1]) > 32:
             return ""
 
-        #colours:list = CamEvaluator.countColour(img_c)
-        
         count_red = colours[0] 
         count_orange = colours[1]
         count_black = colours[2]
         count_white = colours[3]
 
-        if debug or True:  # Testweise immer ausgeben
+        if debug or True:
             print("Red:    " + str(count_red))
             print("Orange: " + str(count_orange))
             print("Black:  " + str(count_black))
@@ -618,15 +563,9 @@ class CamEvaluator:
             pass
         
         if (count_black == 0 and count_white == 0 and count_red == 0 and count_orange == 0):
-            return ""   # Keine Pixel erkannt. Wahrscheinlich von Wand weggedreht
-
-            ## TODO TODO TODO
-            ##      Hier noch die anderen Kameras auf Farbe testen
-            ## TODO TODO TODO
+            return ""
         
-        # Wenn nicht Rechteck an Farbe erkennen
         if debug: print("F, P, C, O")
-        #if saveImages: cam_c.saveImage(imagePath + "_red.png", 1)
     
         if (int(count_orange) > 5):
             EmitterCommunicator.sendPos("O")
@@ -646,15 +585,12 @@ class CamEvaluator:
             EmitterCommunicator.sendPos("S")
         elif (int(count_black) >= int(count_white)) and count_white > 10 and count_black > 20:
             EmitterCommunicator.sendPos("C")
-      #  elif (int(count_black) < 100) and (int(count_white < 350)) :
-       #     EmitterCommunicator.sendPos("P") 
         elif (int(count_orange == 0)) and (int(count_red == 0)) and (int(count_black < 10)) and (60 < int(count_white) < 300) : 
             EmitterCommunicator.sendPos("P")
         else: 
             print("Nicht erkennbar")
             pass
         if count_white > 0 and count_black > 0:
-            #print("Verhältnis: " + str(int(count_white) / int(count_black) ))
             pass
         
         try:
@@ -663,21 +599,11 @@ class CamEvaluator:
 
             if len(data) < 3:
                 return ""
-                                   #     y   :   y    +    h    /2     x   :   x    +    w    /2        -> Obere linke Ecke
             img_crop:np.ndarray = img_c[data[1]:data[1] + data[3] /2, data[0]:data[0] + data[2] /2]
             lower = np.array([200, 200, 200, 0  ], dtype = "uint8") 
             upper = np.array([255, 255, 255, 255], dtype = "uint8")
             mask:cv2.Mat = cv2.inRange(img_crop, lower, upper)
             count = cv2.countNonZero(mask)
-
-            # Schwarz und Weiß vergleichen. Vorsicht: Blau/Grau (Wand/Himmer) nicht mit zählen
-
-            # Mittleres Drittel in 3 Teile teilen (besser: 3 4x4 Bereiche)
-
-            # H Nur Mitte 
-            # S Mitte, Oben und Unten
-            # U Nur Unten
-
 
             if debug: print ("non zero"+count)
         except:
@@ -690,9 +616,8 @@ class CamEvaluator:
         if posY <= y or posX <= x:
             return img[posY:posY+1,posX:posX+1]
         else:
-            #print("Dimensions!!!")
             robot.step(timestep)
-            return None     # Error - Dimensions wrong
+            return None
     
     def crop_center(img:np.ndarray) -> np.ndarray:
         return CamEvaluator().crop_pos(img, 32, 20)
@@ -710,7 +635,7 @@ class CamEvaluator:
         return img[starty:starty+cropy,startx:startx+cropx]
     
     def text(self, img) -> str:
-        return "" #pytesseract.image_to_string(img, config=("--psm 10")).strip()
+        return ""
     
     def scanSide(self, img:np.ndarray, side:str) -> bool:
         if side == "r":
@@ -721,35 +646,33 @@ class CamEvaluator:
             img_new:np.ndarray = CamEvaluator.crop_center(img)
         else:
             pass
-            #print("Missing or wrong parameter for scanWhite(); side:str")
         return self.scanWhite(img_new)
     
     def scanWhite(self, img_new:np.ndarray) -> bool:
         if img_new.size == 0:
             return False
-        print(img_new [0, 0])         ## Debugging / testing
+        print(img_new [0, 0])
         b, g, r, a = img_new[0, 0]
         if (b > 200) and (g > 200) and (r > 200):
             return True
         return False
     
-    def scanColor(self, img_new:np.ndarray) -> str:    #(schwarz) / rot / gelb / white
-        #print(img_new [0, 0])         ## Debugging / testing
+    def scanColor(self, img_new:np.ndarray) -> str:
         b, g, r, a = img_new[0, 0]
         if (b > 200) and (g > 200) and (r > 200):
             return "w"
-        if ( 65 < b < 85) and (0 < g < 15) and (190 < r < 210):       # rot
+        if ( 65 < b < 85) and (0 < g < 15) and (190 < r < 210):
             return "r"
-        if ( 0 < b < 10) and (180 < g < 200) and (190 < r < 215):       # Gelb / Gold
+        if ( 0 < b < 10) and (180 < g < 200) and (190 < r < 215):
             return "g"
-        if ( 0 < b < 15) and (0 < g < 15) and (0 < r < 15):       # Schwarz (Aufpassen! - besser weiß suchen und schwarz finden)
+        if ( 0 < b < 15) and (0 < g < 15) and (0 < r < 15):
             return "s"
         return ""
-    #DUPCODE man kann abstand c l und r in eine methode verbinden
+    
     def abstand_c(self, img_c): 
-        place, dirpx, direction = 0, 0, "r"      #place == px von mitte zum Rand des Bildes (y=20 == Mitte)
+        place, dirpx, direction = 0, 0, "r"
         while robot.step(timestep) == 0 and place<32 and self.scanWhite(self.crop_pos(img_c, 32+place, 20)) and self.scanWhite(self.crop_pos(img_c, 32-place, 20)):
-            place += 1                      # dirpx == px with only one side with white (difference); direction = side
+            place += 1
         while robot.step(timestep) == 0 and place<32 and (self.scanWhite(self.crop_pos(img_c, 32+place+dirpx, 20)) or self.scanWhite(self.crop_pos(img_c, 32-place-dirpx, 20))):
             dirpx += 1
         if dirpx != 0:
@@ -760,9 +683,9 @@ class CamEvaluator:
         return [place, dirpx, direction]
     
     def abstand_l(self, img_l): 
-        place, dirpx, direction = 0, 0, "r"      #place == px von mitte zum Rand des Bildes (y=20 == Mitte)
+        place, dirpx, direction = 0, 0, "r"
         while robot.step(timestep) == 0 and place<32 and self.scanWhite(self.crop_pos(img_l, 32+place, 20)) and self.scanWhite(self.crop_pos(img_l, 32-place, 20)):
-            place += 1                      # dirpx == px with only one side with white (difference); direction = side
+            place += 1
         while robot.step(timestep) == 0 and place<32 and (self.scanWhite(self.crop_pos(img_l, 32+place+dirpx, 20)) or self.scanWhite(self.crop_pos(img_l, 32-place-dirpx, 20))):
             dirpx += 1
         if dirpx != 0:
@@ -773,9 +696,9 @@ class CamEvaluator:
         return [place, dirpx, direction]
     
     def abstand_r(self, img_r): 
-        place, dirpx, direction = 0, 0, "r"      #place == px von mitte zum Rand des Bildes (y=20 == Mitte)
+        place, dirpx, direction = 0, 0, "r"
         while robot.step(timestep) == 0 and place<32 and self.scanWhite(self.crop_pos(img_r, 32+place, 20)) and self.scanWhite(self.crop_pos(img_r, 32-place, 20)):
-            place += 1                      # dirpx == px with only one side with white (difference); direction = side
+            place += 1
         while robot.step(timestep) == 0 and place<32 and (self.scanWhite(self.crop_pos(img_r, 32+place+dirpx, 20)) or self.scanWhite(self.crop_pos(img_r, 32-place-dirpx, 20))):
             dirpx += 1
         if dirpx != 0:
@@ -784,17 +707,18 @@ class CamEvaluator:
         else:
             direction = ""
         return [place, dirpx, direction]
+
 camE = CamEvaluator()    
 
 
 class Strategy1: #kann keine 180° drehung
     def step():
-        if LidarEvaluator.checkFrontWall() == False: 
+        if LidarEvaluator.checkFrontWall() == 0: 
             MotionController.moveStep()
-        elif LidarEvaluator.checkLeftWall() == False:
+        elif LidarEvaluator.checkLeftWall() == 0:
             MotionController.ninetyDegreeRotation("left")
             MotionController.moveStep()
-        elif LidarEvaluator.checkRightWall() == False:
+        elif LidarEvaluator.checkRightWall() == 0:
             MotionController.ninetyDegreeRotation("right")
             MotionController.moveStep()
         else:
@@ -803,12 +727,12 @@ class Strategy1: #kann keine 180° drehung
 
 class RightHandStrategy:
     def step():
-        if LidarEvaluator.checkRightWall() == False:
+        if LidarEvaluator.checkRightWall() == 0:
             MotionController.ninetyDegreeRotation("right")
             MotionController.moveStep()
-        elif LidarEvaluator.checkFrontWall() == False:
+        elif LidarEvaluator.checkFrontWall() == 0:
             MotionController.moveStep()
-        elif LidarEvaluator.checkLeftWall() == False:
+        elif LidarEvaluator.checkLeftWall() == 0:
             MotionController.ninetyDegreeRotation("left")
             MotionController.moveStep()
         else:
@@ -822,15 +746,29 @@ class MapingFullWalls: #NEU
         _, _, yaw = inertialUnit.getRollPitchYaw()
         rotation = (round((math.degrees(yaw) + direction) / 90) * 90) % 360
 
-        if rotation == 0 and map2x[mapZ2x - 1][mapX2x] == -1:
-            map2x[mapZ2x - 1][mapX2x] = i
-        elif rotation == 90 and map2x[mapZ2x][mapX2x - 1] == -1:
-            map2x[mapZ2x][mapX2x - 1] = i
-        elif rotation == 180 and map2x[mapZ2x + 1][mapX2x] == -1:
-            map2x[mapZ2x + 1][mapX2x] = i
-        elif rotation == 270 and map2x[mapZ2x][mapX2x + 1] == -1:
-            map2x[mapZ2x][mapX2x + 1] = i
+        if rotation == 0:
+            if i == 2: i = 4   # half to left
+            elif i == 3: i = 6 # half to right
+            if map2x[mapZ2x - 1][mapX2x] == -1:
+                map2x[mapZ2x - 1][mapX2x] = i
 
+        elif rotation == 90:
+            if i == 2: i = 3   # half to bottom
+            elif i == 3: i = 2 # half to top
+            if map2x[mapZ2x][mapX2x - 1] == -1:
+                map2x[mapZ2x][mapX2x - 1] = i
+
+        elif rotation == 180:
+            if i == 2: i = 6   # half to right
+            elif i == 3: i = 4 # half to left
+            if map2x[mapZ2x + 1][mapX2x] == -1:
+                map2x[mapZ2x + 1][mapX2x] = i
+
+        elif rotation == 270:
+            if i == 2: i = 2   # half to top
+            elif i == 3: i = 3 # half to bottom
+            if map2x[mapZ2x][mapX2x + 1] == -1:
+                map2x[mapZ2x][mapX2x + 1] = i
 
     def addTileToArray():
         mapX2x, mapZ2x = MotionController.get2xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
@@ -851,29 +789,15 @@ class MapingFullWalls: #NEU
 
         if map2x[mapZ2x][mapX2x] == -1:
             map2x[mapZ2x][mapX2x] = 0
-			
-        if LidarEvaluator.checkFrontWall() == True: #front
-            MapingFullWalls.addWallsToArray(0, 1, mapX2x, mapZ2x)
-        else:
-            MapingFullWalls.addWallsToArray(0, 0, mapX2x, mapZ2x)
 
-        if LidarEvaluator.checkRightWall() == True: #right
-            MapingFullWalls.addWallsToArray(270, 1, mapX2x, mapZ2x)
-        else:
-            MapingFullWalls.addWallsToArray(270, 0, mapX2x, mapZ2x)
-
-        if LidarEvaluator.checkBackWall() == True: #back
-            MapingFullWalls.addWallsToArray(180, 1, mapX2x, mapZ2x)
-        else:
-            MapingFullWalls.addWallsToArray(180, 0, mapX2x, mapZ2x)
-
-        if LidarEvaluator.checkLeftWall() == True: #left
-            MapingFullWalls.addWallsToArray(90, 1, mapX2x, mapZ2x)
-        else:
-            MapingFullWalls.addWallsToArray(90, 0, mapX2x, mapZ2x)
-
+        
+        MapingFullWalls.addWallsToArray(0, LidarEvaluator.checkFrontWall(), mapX2x, mapZ2x)   #front
+        MapingFullWalls.addWallsToArray(270, LidarEvaluator.checkRightWall(), mapX2x, mapZ2x) #right
+        MapingFullWalls.addWallsToArray(180, LidarEvaluator.checkBackWall(), mapX2x, mapZ2x)  #back
+        MapingFullWalls.addWallsToArray(90, LidarEvaluator.checkLeftWall(), mapX2x, mapZ2x)   #left
 
         print(f"Tile: ({(mapX2x - 1) / 2}, {(mapZ2x - 1) / 2})")
+
 
         
 
@@ -914,11 +838,9 @@ class finalMapping: #NEU
         startFinalMapX=startFinalMapX*2
         startFinalMapZ=startFinalMapZ*2
 
-        finalMap[startFinalMapZ - 1][startFinalMapX - 1] = '5'
-        finalMap[startFinalMapZ - 1][startFinalMapX + 1] = '5'
-        finalMap[startFinalMapZ + 1][startFinalMapX - 1] = '5'
-        finalMap[startFinalMapZ + 1][startFinalMapX + 1] = '5'
-        finalMapping.addWallsToFinalMap() #just fix the supposed indentation error, git cant seem to actually fix it somehow
+        finalMapping.setTileFinalMap(startFinalMapX, startFinalMapZ,'5')
+
+        finalMapping.addWallsToFinalMap()
 
         finalMapping.printFinalMap()
 
@@ -938,6 +860,31 @@ class finalMapping: #NEU
                         finalMap[row*2][col*2]     = '1'
                         finalMap[row*2 + 1][col*2] = '1'
                         finalMap[row*2 + 2][col*2] = '1'
+                elif map2x[row][col] == 2:  # half to top
+                    finalMap[row*2 - 2][col*2] = '1'
+                    finalMap[row*2 - 1][col*2] = '1'
+                    finalMap[row*2][col*2]     = '1'
+                elif map2x[row][col] == 3:  # half to bottom
+                    finalMap[row*2][col*2]     = '1'
+                    finalMap[row*2 + 1][col*2] = '1'
+                    finalMap[row*2 + 2][col*2] = '1'
+                elif map2x[row][col] == 4:  # half to left
+                    finalMap[row*2][col*2 - 2] = '1'
+                    finalMap[row*2][col*2 - 1] = '1'
+                    finalMap[row*2][col*2]     = '1'
+                elif map2x[row][col] == 6:  # half to right
+                    finalMap[row*2][col*2]     = '1'
+                    finalMap[row*2][col*2 + 1] = '1'
+                    finalMap[row*2][col*2 + 2] = '1'
+
+
+    def setTileFinalMap(MapX,MapZ,i):
+
+        finalMap[MapZ - 1][MapX - 1] = i
+        finalMap[MapZ - 1][MapX + 1] = i
+        finalMap[MapZ + 1][MapX - 1] = i
+        finalMap[MapZ + 1][MapX + 1] = i
+
 
     def printFinalMap():
         for row in finalMap:
@@ -947,10 +894,6 @@ MotionController.stop()
 delayTicks(5)
 originPosX,originPosZ = MotionController.getTile(gps.getValues()[0],gps.getValues()[2]) #NEU
 initX, initZ = MotionController.getTile(gps.getValues()[0],gps.getValues()[2])
-#areaOneMap = RoomMapping(1)
-#worldMap = WorldMapping()
-#lidarEv = LidarEvaluator()
-#gpsEv = GPSEvaluator()
 
 test2=round(gps.getValues()[1]*100)
 test=round(gps.getValues()[1]*100)
