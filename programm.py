@@ -411,7 +411,7 @@ class MotionController:
         return [tileX, tileZ]
 
     def get2xMapCoordinates(x, z): #NEU
-        mapX2x, mapZ2x = MotionController.getTile(x - startPosX, z - startPosZ)
+        mapX2x, mapZ2x = MotionController.getTile(x - originPosX, z - originPosZ)
         mapX2x = round(mapX2x / distanceTile * 2 + 1)
         mapZ2x = round(mapZ2x / distanceTile * 2 + 1)
         return [mapX2x, mapZ2x]
@@ -1021,21 +1021,21 @@ class MapingFullWalls: #NEU
             row.append(-1)
     
     def expandLeft2x():
-        global startPosX
+        global originPosX
         for row in map2x:
             row.insert(0, -1)
             row.insert(0, -1)
-        startPosX -= distanceTile
+        originPosX -= distanceTile
 
     def expandDown2x():
         map2x.append([-1] * len(map2x[0]))
         map2x.append([-1] * len(map2x[0]))
     
     def expandUp2x():
-        global startPosZ
+        global originPosZ
         map2x.insert(0, [-1] * len(map2x[0]))
         map2x.insert(0, [-1] * len(map2x[0]))
-        startPosZ -= distanceTile
+        originPosZ -= distanceTile
 
     def printMap2x():
         for row in map2x:
@@ -1043,7 +1043,7 @@ class MapingFullWalls: #NEU
 
 MotionController.stop()
 delayTicks(5)
-startPosX,startPosZ = MotionController.getTile(gps.getValues()[0],gps.getValues()[2]) #NEU
+originPosX,originPosZ = MotionController.getTile(gps.getValues()[0],gps.getValues()[2]) #NEU
 #areaOneMap = RoomMapping(1)
 #worldMap = WorldMapping()
 lidarEv = LidarEvaluator()
