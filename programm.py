@@ -919,7 +919,26 @@ class finalMapping: #NEU
         finalMap[startFinalMapZ + 1][startFinalMapX - 1] = '5'
         finalMap[startFinalMapZ + 1][startFinalMapX + 1] = '5'
 
+		finalMapping.addWallsToFinalMap()
+
         finalMapping.printFinalMap()
+
+    def addWallsToFinalMap():
+        for row in range(len(map2x)):
+            for col in range(len(map2x[0])):
+                if map2x[row][col] == 1:
+                    if row % 2 == 0:  # Horizontal wall
+                        finalMap[row*2][col*2 - 2] = '1'
+                        finalMap[row*2][col*2 - 1] = '1'
+                        finalMap[row*2][col*2]     = '1'
+                        finalMap[row*2][col*2 + 1] = '1'
+                        finalMap[row*2][col*2 + 2] = '1'
+                    else:           # Vertical wall
+                        finalMap[row*2 - 2][col*2] = '1'
+                        finalMap[row*2 - 1][col*2] = '1'
+                        finalMap[row*2][col*2]     = '1'
+                        finalMap[row*2 + 1][col*2] = '1'
+                        finalMap[row*2 + 2][col*2] = '1'
 
     def printFinalMap():
         for row in finalMap:
