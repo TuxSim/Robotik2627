@@ -21,6 +21,7 @@ distanceTile=0.12
 precisionMoving=0.005
 precisionRotation= math.radians(0.5)
 
+finalMap = []
 map2x = [  #NEU
     [-1, -1, -1,],
     [-1, 5, -1,],
@@ -130,7 +131,10 @@ class LidarEvaluator: #überprüft nicht nur die exakte richtung, sondern auch j
 
 class EmitterCommunicator:
     def signalEoP():
-        emitter.send(bytes('E', "utf-8")) # Send the letter 'E' to signify exit
+        MotionController.stop() #safety so we dont forget to stop the wheels
+        robot.step(timestep)
+        emitter.send(struct.pack("c", b"E"))
+        robot.step(timestep)
     
     def signalLoP():
         message = struct.pack('c', 'L'.encode()) # message = 'L' to activate lack of progress
@@ -141,30 +145,21 @@ class EmitterCommunicator:
         emitter.send(message) # send message
         
     def sendMap():
-        ## Get shape
-        s = worldMap.mapArray.shape
-        ## Get shape as bytes
-        s_bytes = struct.pack('2i',*s)
+        MotionController.stop() #safety so we dont forget to stop the wheels
+        robot.step(timestep)
+        final_np = np.array(finalMap, dtype=str)
+        
+        s_bytes = struct.pack("2i", *final_np.shape)
+        flatMap = ",".join(final_np.flatten())
+        a_bytes = s_bytes + flatMap.encode("utf-8")
 
-        ## Flattening the matrix and join with ','
-        flatMap = ','.join(worldMap.mapArray.flatten())
-        ## Encode
-        sub_bytes = flatMap.encode('utf-8')
-
-        ## Add togeather, shape + map
-        a_bytes = s_bytes + sub_bytes
-
-        ## Send map data
         emitter.send(a_bytes)
+        robot.step(timestep)
 
-        #STEP3 Send map evaluate request
-        map_evaluate_request = struct.pack('c', b'M')
-        emitter.send(map_evaluate_request)
+        emitter.send(struct.pack("c", b"M"))
+        robot.step(timestep)
 
-        #STEP4 Send an Exit message to get Map Bonus
-        ## Exit message
-        exit_mes = struct.pack('c', b'E')
-        emitter.send(exit_mes)
+        EmitterCommunicator.signalEoP()
         
     def sendPos(victimType:str):
         if victimType.isspace():
@@ -366,6 +361,7 @@ class MotionController:
 
     def moveStep(): #NEU geht von perfekten feldern bewegungen aus 
         global yaw
+		global test2
         x = gps.getValues()[0]
         z = gps.getValues()[2]
         _, _, yaw = inertialUnit.getRollPitchYaw()
@@ -393,6 +389,10 @@ class MotionController:
         while distanceLeft > precisionMoving:
             x = gps.getValues()[0]
             z = gps.getValues()[2]
+
+            if test != round(gps.getValues()[1]*100):
+                test2=round(gps.getValues()[1]*100)
+                break
 
             if ((x - startX) * (goalX - startX) + (z - startZ) * (goalZ - startZ) >= (goalX - startX) ** 2 + (goalZ - startZ) ** 2):
                 break
@@ -1041,21 +1041,45 @@ class MapingFullWalls: #NEU
         for row in map2x:
             print(row)
 
+class finalMapping: #NEU
+    def convertMap2xToFinalMap():
+        finalMap.clear()
+        for r in range((len(map2x)-1)*2+1):
+            row = ['0'] * ((len(map2x[0])-1)*2+1)   #füllt die finalMap mit 0
+            finalMap.append(row)    
+
+        startFinalMapX, startFinalMapZ = MotionController.get2xMapCoordinates(initX, initZ)
+        startFinalMapX=startFinalMapX*2
+        startFinalMapZ=startFinalMapZ*2
+
+        finalMap[startFinalMapZ - 1][startFinalMapX - 1] = '5'
+        finalMap[startFinalMapZ - 1][startFinalMapX + 1] = '5'
+        finalMap[startFinalMapZ + 1][startFinalMapX - 1] = '5'
+        finalMap[startFinalMapZ + 1][startFinalMapX + 1] = '5'
+
+        finalMapping.printFinalMap()
+
+    def printFinalMap():
+        for row in finalMap:
+            print(row)
+
 MotionController.stop()
 delayTicks(5)
 originPosX,originPosZ = MotionController.getTile(gps.getValues()[0],gps.getValues()[2]) #NEU
+initX, initZ = MotionController.getTile(gps.getValues()[0],gps.getValues()[2])
 #areaOneMap = RoomMapping(1)
 #worldMap = WorldMapping()
-lidarEv = LidarEvaluator()
-gpsEv = GPSEvaluator()
+#lidarEv = LidarEvaluator()
+#gpsEv = GPSEvaluator()
 
-while robot.step(timestep) != -1:
+test2=round(gps.getValues()[1]*100)
+test=round(gps.getValues()[1]*100)
+while robot.step(timestep) != -1 and test == test2:
     print("--------------")
     MapingFullWalls.addTileToArray()
     RightHandStrategy.step()
     MapingFullWalls.printMap2x()
-MotionController.stop()
-robot.step(timestep)
-message = struct.pack("c", b"E") #ends the simulation
-emitter.send(message)
+    print(gps.getValues()[1]*100)
+finalMapping.convertMap2xToFinalMap()
+EmitterCommunicator.sendMap()
 robot.step(timestep)
