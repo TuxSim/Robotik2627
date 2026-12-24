@@ -106,7 +106,7 @@ class ColorSensor:
                 return True
 
 
-class LidarEvaluator: #jetzt überprüft es nicht nur die exakte richtung, sondern auch jeweils 15 indexe vor oder zurück
+class LidarEvaluator: #überprüft nicht nur die exakte richtung, sondern auch jeweils 15 indexe vor oder zurück
 
     def checkFrontWall():
         return lidar.getLayerRangeImage(0)[113] < 0.15 or lidar.getLayerRangeImage(0)[128] < 0.15 or lidar.getLayerRangeImage(0)[143] < 0.15
@@ -929,6 +929,9 @@ class Strategy1: #kann keine 180° drehung
         elif LidarEvaluator.checkRightWall() == False:
             MotionController.ninetyDegreeRotation("right")
             MotionController.moveStep()
+        else:
+            MotionController.ninetyDegreeRotation("right")
+            MotionController.ninetyDegreeRotation("right")
 
 class RightHandStrategy: #kann keine 180° drehung
     def step():
@@ -940,6 +943,9 @@ class RightHandStrategy: #kann keine 180° drehung
         elif LidarEvaluator.checkLeftWall() == False:
             MotionController.ninetyDegreeRotation("left")
             MotionController.moveStep()
+        else:
+            MotionController.ninetyDegreeRotation("right")
+            MotionController.ninetyDegreeRotation("right")
 
 class MapingFullWalls: #NEU
 
