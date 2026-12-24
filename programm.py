@@ -8,7 +8,8 @@ import cv2
 
 
 
-debug = True          
+debug = True 
+       
 max_velocity = 6.28
 drive_speed = max_velocity
 snapToGrid= True
@@ -29,6 +30,7 @@ map2x = [  #NEU
 
 robot = Robot()
 timestep = int(robot.getBasicTimeStep())
+
 receiver = robot.getDevice("receiver") 
 emitter = robot.getDevice("emitter")
 receiver.enable(timestep)
@@ -127,6 +129,9 @@ class LidarEvaluator: #jetzt überprüft es nicht nur die exakte richtung, sonde
         else:
             return 0
 
+    def checkFarWall(a,b,c):
+        print("adding this in the future")
+
     def checkFrontWall():
         return LidarEvaluator.checkWall(108,128,148)
 
@@ -138,6 +143,18 @@ class LidarEvaluator: #jetzt überprüft es nicht nur die exakte richtung, sonde
 
     def checkLeftWall():
         return LidarEvaluator.checkWall(492,0,20)
+
+    def checkFarFrontWall():
+        return LidarEvaluator.checkFarWall(108,128,148)
+
+    def checkFarRightWall():
+        return LidarEvaluator.checkFarWall(236,256,276)
+
+    def checkFarBackWall():
+        return LidarEvaluator.checkFarWall(364,384,404)
+
+    def checkFarLeftWall():
+        return LidarEvaluator.checkFarWall(492,0,20)
 
 
 
@@ -184,22 +201,29 @@ class EmitterCommunicator:
 
 
 class ReceiverCommunicator:
-    def checkInput()->bool:
-        if receiver.getQueueLength() > 0: # If receiver queue is not empty
+    lopTriggered = False
+
+    def checkInput() -> bool:
+        if receiver.getQueueLength() > 0:
             print(f'Receiverqueue{receiver.getQueueLength()}')
-            return True    
-    def checkLoP()->bool:   # FEHLER: Wenn ein Paket da ist, aber nicht 'L' ist, gibt die Funktion None zurück
-                            # und ruft nextPacket() nicht auf. Dadurch bleibt das Paket im Puffer liegen.
-                            # Vorschlag: nextPacket() immer aufrufen und explizit True/False zurückgeben.
-        
-        if ReceiverCommunicator.checkInput():
+            return True
+        return False
+
+    def checkLoP() -> bool:
+        if ReceiverCommunicator.lopTriggered:
+            return True
+        while ReceiverCommunicator.checkInput():
             receivedData = receiver.getBytes()
-            tup = struct.unpack('c', receivedData) # Parse data into character
-            if tup[0].decode("utf-8") == 'L': # 'L' means lack of progress occurred
-                print("Detected Lack of Progress!")
-                receiver.nextPacket() # Discard the current data packet
-                return True
-        else: return False 
+            if len(receivedData) == 1:
+                tup = struct.unpack('c', receivedData)
+                if tup[0].decode("utf-8") == 'L':
+                    print("Detected Lack of Progress!")
+                    receiver.nextPacket()
+                    ReceiverCommunicator.lopTriggered = True
+                    return True
+            receiver.nextPacket()
+        return False
+
 
 
     def checkGameInformation(): # FEHLER: Wenn ein Paket da ist, aber nicht 'G' ist, gibt die Funktion None zurück.
@@ -235,7 +259,6 @@ class MotionController:
 
     def moveStep(): #NEU geht von perfekten feldern bewegungen aus 
         global yaw
-        global test2
         x = gps.getValues()[0]
         z = gps.getValues()[2]
         _, _, yaw = inertialUnit.getRollPitchYaw()
@@ -261,18 +284,17 @@ class MotionController:
         distanceLeft = math.sqrt((goalX - x)**2 + (goalZ - z)**2) 
 
         while distanceLeft > precisionMoving:
+            if ReceiverCommunicator.checkLoP()==True:
+                break
+
             x = gps.getValues()[0]
             z = gps.getValues()[2]
-
-            if test != round(gps.getValues()[1]*100):
-                test2=round(gps.getValues()[1]*100)
-                break
 
             if ((x - startX) * (goalX - startX) + (z - startZ) * (goalZ - startZ) >= (goalX - startX) ** 2 + (goalZ - startZ) ** 2):
                 break
 
             distanceLeft = math.sqrt((goalX - x)**2 + (goalZ - z)**2)
-            moveDoneProzent = (1 - distanceLeft / distanceTile)**10
+            moveDoneProzent = (1 - distanceLeft / distanceTile)**25
             moveSpeed = min(6.28, 6.28 - 6.03 * (3 * moveDoneProzent**2 - 2 * moveDoneProzent**3))
             MotionController.forward(moveSpeed)
             if robot.step(timestep) == -1:
@@ -285,9 +307,8 @@ class MotionController:
         return [tileX, tileZ]
 
     def get2xMapCoordinates(x, z): #NEU
-        mapX2x, mapZ2x = MotionController.getTile(x - originPosX, z - originPosZ)
-        mapX2x = round(mapX2x / distanceTile * 2 + 1)
-        mapZ2x = round(mapZ2x / distanceTile * 2 + 1)
+        mapX2x = round((x - originPosX) / distanceTile) * 2 + 1
+        mapZ2x = round((z - originPosZ) / distanceTile) * 2 + 1
         return [mapX2x, mapZ2x]
 
     def setDegreeRotation(degree):
@@ -296,7 +317,7 @@ class MotionController:
         rotation = yaw % (2 * math.pi)
         remainingAngle = (rotation - math.radians(degree)) % (2*math.pi)
         while precisionRotation / 2 < remainingAngle  < (2 * math.pi) - precisionRotation / 2:
-            turnDoneProzent= (1-remainingAngle/(2*math.pi))**10
+            turnDoneProzent= (1-remainingAngle/(2*math.pi))**25
             turnSpeed = 6.28 - 6.03 * (3 * turnDoneProzent**2 - 2 * turnDoneProzent**3)
             MotionController.turnRight(turnSpeed)
             if robot.step(timestep) == -1:
@@ -349,7 +370,7 @@ class MotionController:
         _, _, yaw = inertialUnit.getRollPitchYaw()
         print(f'ende rotation {math.degrees(yaw)}')
 
-             
+            
 class CamEvaluator:
     
     def check(self) -> str:
@@ -739,6 +760,21 @@ class RightHandStrategy:
             MotionController.ninetyDegreeRotation("right")
             MotionController.ninetyDegreeRotation("right")
 
+class LeftHandStrategy:
+    def step():
+        if LidarEvaluator.checkLeftWall() == 0:
+            MotionController.ninetyDegreeRotation("left")
+            MotionController.moveStep()
+        elif LidarEvaluator.checkFrontWall() == 0:
+            MotionController.moveStep()
+        elif LidarEvaluator.checkRightWall() == 0:
+            MotionController.ninetyDegreeRotation("right")
+            MotionController.moveStep()
+        else:
+            MotionController.ninetyDegreeRotation("right")
+            MotionController.ninetyDegreeRotation("right")
+
+
 class MapingFullWalls: #NEU
 
     def addWallsToArray(direction, i, mapX2x, mapZ2x):
@@ -896,14 +932,13 @@ originPosX = gps.getValues()[0]
 originPosZ = gps.getValues()[2]
 initX, initZ = MotionController.getTile(gps.getValues()[0],gps.getValues()[2])
 
-test2=round(gps.getValues()[1]*100)
-test=round(gps.getValues()[1]*100)
-while robot.step(timestep) != -1 and test == test2:
+
+
+while robot.step(timestep) != -1 and not ReceiverCommunicator.checkLoP():
     print("--------------")
     MapingFullWalls.addTileToArray()
     RightHandStrategy.step()
     MapingFullWalls.printMap2x()
-    print(gps.getValues()[1]*100)
 finalMapping.convertMap2xToFinalMap()
 EmitterCommunicator.sendMap()
 robot.step(timestep)
