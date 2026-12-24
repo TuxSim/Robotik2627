@@ -933,7 +933,7 @@ class Strategy1: #kann keine 180° drehung
             MotionController.ninetyDegreeRotation("right")
             MotionController.ninetyDegreeRotation("right")
 
-class RightHandStrategy: #kann keine 180° drehung
+class RightHandStrategy:
     def step():
         if LidarEvaluator.checkRightWall() == False:
             MotionController.ninetyDegreeRotation("right")
