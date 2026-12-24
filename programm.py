@@ -21,6 +21,12 @@ distanceTile=0.12
 precisionMoving=0.005
 precisionRotation= math.radians(0.5)
 
+map2x = [  #NEU
+    [-1, -1, -1,],
+    [-1, 5, -1,],
+    [-1, -1, -1,],
+]
+
 robot = Robot()
 receiver = robot.getDevice("receiver") 
 emitter = robot.getDevice("emitter")
@@ -954,13 +960,13 @@ class MapingFullWalls: #NEU
         _, _, yaw = inertialUnit.getRollPitchYaw()
         rotation = (round((math.degrees(yaw) + direction) / 90) * 90) % 360
 
-        if rotation == 0:
+        if rotation == 0 and map2x[mapZ2x - 1][mapX2x] == -1:
             map2x[mapZ2x - 1][mapX2x] = i
-        elif rotation == 90:
+        elif rotation == 90 and map2x[mapZ2x][mapX2x - 1] == -1:
             map2x[mapZ2x][mapX2x - 1] = i
-        elif rotation == 180:
+        elif rotation == 180 and map2x[mapZ2x + 1][mapX2x] == -1:
             map2x[mapZ2x + 1][mapX2x] = i
-        elif rotation == 270:
+        elif rotation == 270 and map2x[mapZ2x][mapX2x + 1] == -1:
             map2x[mapZ2x][mapX2x + 1] = i
 
 
@@ -981,26 +987,28 @@ class MapingFullWalls: #NEU
         if mapX2x >= len(map2x[0]):
             MapingFullWalls.expandRight2x()
 
-        map2x[mapZ2x][mapX2x] = 5
+        if map2x[mapZ2x][mapX2x] == -1:
+            map2x[mapZ2x][mapX2x] = 0
+			
         if LidarEvaluator.checkFrontWall() == True: #front
             MapingFullWalls.addWallsToArray(0, 1, mapX2x, mapZ2x)
         else:
-            MapingFullWalls.addWallsToArray(0, 2, mapX2x, mapZ2x)
+            MapingFullWalls.addWallsToArray(0, 0, mapX2x, mapZ2x)
 
         if LidarEvaluator.checkRightWall() == True: #right
             MapingFullWalls.addWallsToArray(270, 1, mapX2x, mapZ2x)
         else:
-            MapingFullWalls.addWallsToArray(270, 2, mapX2x, mapZ2x)
+            MapingFullWalls.addWallsToArray(270, 0, mapX2x, mapZ2x)
 
         if LidarEvaluator.checkBackWall() == True: #back
             MapingFullWalls.addWallsToArray(180, 1, mapX2x, mapZ2x)
         else:
-            MapingFullWalls.addWallsToArray(180, 2, mapX2x, mapZ2x)
+            MapingFullWalls.addWallsToArray(180, 0, mapX2x, mapZ2x)
 
         if LidarEvaluator.checkLeftWall() == True: #left
             MapingFullWalls.addWallsToArray(90, 1, mapX2x, mapZ2x)
         else:
-            MapingFullWalls.addWallsToArray(90, 2, mapX2x, mapZ2x)
+            MapingFullWalls.addWallsToArray(90, 0, mapX2x, mapZ2x)
 
 
         print(f"Tile: ({(mapX2x - 1) / 2}, {(mapZ2x - 1) / 2})")
@@ -1036,11 +1044,6 @@ class MapingFullWalls: #NEU
 MotionController.stop()
 delayTicks(5)
 startPosX,startPosZ = MotionController.getTile(gps.getValues()[0],gps.getValues()[2]) #NEU
-map2x = [  #NEU
-    [-1, -1, -1,],
-    [-1, -1, -1,],
-    [-1, -1, -1,],
-]
 #areaOneMap = RoomMapping(1)
 #worldMap = WorldMapping()
 lidarEv = LidarEvaluator()
@@ -1051,3 +1054,8 @@ while robot.step(timestep) != -1:
     MapingFullWalls.addTileToArray()
     RightHandStrategy.step()
     MapingFullWalls.printMap2x()
+MotionController.stop()
+robot.step(timestep)
+message = struct.pack("c", b"E") #ends the simulation
+emitter.send(message)
+robot.step(timestep)
