@@ -361,7 +361,7 @@ class MotionController:
 
     def moveStep(): #NEU geht von perfekten feldern bewegungen aus 
         global yaw
-		global test2
+        global test2
         x = gps.getValues()[0]
         z = gps.getValues()[2]
         _, _, yaw = inertialUnit.getRollPitchYaw()
