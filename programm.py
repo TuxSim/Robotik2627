@@ -919,7 +919,7 @@ class finalMapping: #NEU
         finalMap[startFinalMapZ + 1][startFinalMapX - 1] = '5'
         finalMap[startFinalMapZ + 1][startFinalMapX + 1] = '5'
 
-		finalMapping.addWallsToFinalMap()
+        finalMapping.addWallsToFinalMap()
 
         finalMapping.printFinalMap()
 
