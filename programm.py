@@ -8,8 +8,7 @@ import cv2
 
 
 
-debug = True 
-timestep = 32            
+debug = True          
 max_velocity = 6.28
 drive_speed = max_velocity
 snapToGrid= True
@@ -29,6 +28,7 @@ map2x = [  #NEU
 ]
 
 robot = Robot()
+timestep = int(robot.getBasicTimeStep())
 receiver = robot.getDevice("receiver") 
 emitter = robot.getDevice("emitter")
 receiver.enable(timestep)
@@ -280,8 +280,8 @@ class MotionController:
         MotionController.stop()
 		
     def getTile(x,z):
-        tileX = round(x / distanceTile) * distanceTile
-        tileZ = round(z / distanceTile) * distanceTile
+        tileX = originPosX + round((x - originPosX) / distanceTile) * distanceTile
+        tileZ = originPosZ + round((z - originPosZ) / distanceTile) * distanceTile
         return [tileX, tileZ]
 
     def get2xMapCoordinates(x, z): #NEU
@@ -892,7 +892,8 @@ class finalMapping: #NEU
 
 MotionController.stop()
 delayTicks(5)
-originPosX,originPosZ = MotionController.getTile(gps.getValues()[0],gps.getValues()[2]) #NEU
+originPosX = gps.getValues()[0]
+originPosZ = gps.getValues()[2]
 initX, initZ = MotionController.getTile(gps.getValues()[0],gps.getValues()[2])
 
 test2=round(gps.getValues()[1]*100)
