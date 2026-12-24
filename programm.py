@@ -918,7 +918,7 @@ class finalMapping: #NEU
         finalMap[startFinalMapZ - 1][startFinalMapX + 1] = '5'
         finalMap[startFinalMapZ + 1][startFinalMapX - 1] = '5'
         finalMap[startFinalMapZ + 1][startFinalMapX + 1] = '5'
-        #finalMapping.addWallsToFinalMap()
+        finalMapping.addWallsToFinalMap() #just fix the supposed indentation error, git cant seem to actually fix it somehow
 
         finalMapping.printFinalMap()
 
