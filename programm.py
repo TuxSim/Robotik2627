@@ -1030,7 +1030,16 @@ class finalMapping:
         finalMap[MapZ - 1][MapX + 1] = i
         finalMap[MapZ + 1][MapX - 1] = i
         finalMap[MapZ + 1][MapX + 1] = i
+		
+    def addOuterWalls():
+        for col in range(len(finalMap[0])):
+            finalMap[0][col] = '1'
+            finalMap[-1][col] = '1'
 
+        for row in range(len(finalMap)):
+            finalMap[row][0] = '1'
+            finalMap[row][-1] = '1'
+	
     def printFinalMap():
         for row in finalMap:
             print(row)
@@ -1047,5 +1056,6 @@ while robot.step(timestep) != -1 and not ReceiverCommunicator.checkLoP():
     RightHandStrategy.step()
 
 finalMapping.convertMap2xToFinalMap()
+finalMapping.addOuterWalls()
 EmitterCommunicator.sendMap()
 robot.step(timestep)
