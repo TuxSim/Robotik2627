@@ -7,12 +7,12 @@ import struct # Use the struct module in order to pack the message sent to the M
 import cv2
 
 
-
 debug = True 
        
 max_velocity = 6.28
 drive_speed = max_velocity
 snapToGrid= True
+lopTriggered = False
 roll = 0
 pitch = 0
 yaw = 0
@@ -30,6 +30,7 @@ map2x = [  #NEU
 
 robot = Robot()
 timestep = int(robot.getBasicTimeStep())
+startZeit = robot.getTime()
 
 receiver = robot.getDevice("receiver") 
 emitter = robot.getDevice("emitter")
@@ -58,8 +59,6 @@ cam_r:Camera = robot.getDevice("camera3")
 cam_c.enable(timestep)
 cam_r.enable(timestep)
 # cam_l.enable(timestep)
-startZeit = robot.getTime()
-    
 
 def delayTicks(ticks): 
     for i in range (ticks):
@@ -70,9 +69,6 @@ def delay(time:int):
 	while robot.step(timestep) != -1:
 		if (robot.getTime() - initTime) * 1000.0 > time:
 			return None
-
-class SensorBase: #NICHT GENUTZT 
-    pass
 
 class UsSensorEvaluator:
     def __init__(self):
@@ -113,84 +109,117 @@ class ColorSensor:
                 print ("Loch")
                 
                 return True
-
-
-class LidarEvaluator: #jetzt überprüft es nicht nur die exakte richtung, sondern auch jeweils 20 indexe vor oder zurück
-
-    def checkWall(a,b,c):
-        if lidar.getLayerRangeImage(0)[a] < 0.08 and lidar.getLayerRangeImage(0)[c] < 0.08:
-            return 1
-        elif lidar.getLayerRangeImage(0)[a] < 0.08:
-            return 2
-        elif lidar.getLayerRangeImage(0)[c] < 0.08: 
-            return 3
-        elif lidar.getLayerRangeImage(0)[b] < 0.08:
-            return 1
-        else:
-            return 0
-
-    def checkFarWall(a,b,c):
-        print("adding this in the future")
-
+                
+class LidarEvaluator:
+    # Evaluates three Lidar rays and returns a wall classification.
+    def checkRange(a, b, c, min_ac, max_ac, min_b, max_b, codes):
+        if min_ac < lidar.getLayerRangeImage(0)[a] < max_ac and min_ac < lidar.getLayerRangeImage(0)[c] < max_ac:
+            return codes[0]
+        elif min_ac < lidar.getLayerRangeImage(0)[a] < max_ac:
+            return codes[1]
+        elif min_ac < lidar.getLayerRangeImage(0)[c] < max_ac:
+            return codes[2]
+        elif min_b < lidar.getLayerRangeImage(0)[b] < max_b:
+            return codes[3]
+        return 0
+    # Near walls
+    def checkWall(a, b, c):
+        return LidarEvaluator.checkRange(a, b, c, 0.0, 0.075, 0.0, 0.072, (1, 2, 3, 7))
+    # Mid-distance walls
+    def checkMidWall(a, b, c):
+        return LidarEvaluator.checkRange(a, b, c, 0.075, 0.138, 0.072, 0.132, (10, 11, 12, 13))
+    # Far-distance walls
+    def checkFarWall(a, b, c):
+        return LidarEvaluator.checkRange(a, b, c, 0.138, 0.198, 0.132, 0.192, (14, 15, 16, 17))
+    # Near wall detection by direction
     def checkFrontWall():
-        return LidarEvaluator.checkWall(108,128,148)
+        return LidarEvaluator.checkWall(108, 128, 148)
 
     def checkRightWall():
-        return LidarEvaluator.checkWall(236,256,276)
+        return LidarEvaluator.checkWall(236, 256, 276)
 
     def checkBackWall():
-        return LidarEvaluator.checkWall(364,384,404)
+        return LidarEvaluator.checkWall(364, 384, 404)
 
     def checkLeftWall():
-        return LidarEvaluator.checkWall(492,0,20)
+        return LidarEvaluator.checkWall(492, 0, 20)
+    # Mid-distance wall detection by direction
+    def checkMidFrontWall():
+        return LidarEvaluator.checkMidWall(108, 128, 148)
 
+    def checkMidRightWall():
+        return LidarEvaluator.checkMidWall(236, 256, 276)
+
+    def checkMidBackWall():
+        return LidarEvaluator.checkMidWall(364, 384, 404)
+
+    def checkMidLeftWall():
+        return LidarEvaluator.checkMidWall(492, 0, 20)
+    # Far-distance wall detection by direction
     def checkFarFrontWall():
-        return LidarEvaluator.checkFarWall(108,128,148)
+        return LidarEvaluator.checkFarWall(108, 128, 148)
 
     def checkFarRightWall():
-        return LidarEvaluator.checkFarWall(236,256,276)
+        return LidarEvaluator.checkFarWall(236, 256, 276)
 
     def checkFarBackWall():
-        return LidarEvaluator.checkFarWall(364,384,404)
+        return LidarEvaluator.checkFarWall(364, 384, 404)
 
     def checkFarLeftWall():
-        return LidarEvaluator.checkFarWall(492,0,20)
-
-
-
+        return LidarEvaluator.checkFarWall(492, 0, 20)
+    # Detects convex rounded walls using Lidar samples around a corner.
+    def checkRoundedCorner(corner):
+        center = {"front_right": 192,"back_right": 320, "back_left": 448, "front_left": 64,}[corner]
+        center_d = []
+        edge_l = []
+        edge_r = []
+        for off in range(-22, 23):
+            d = lidar.getLayerRangeImage(0)[(center + off) % 512]
+            if 0.015 < d < 0.14:
+                if abs(off) <= 4:
+                    center_d.append(d)
+                elif -22 <= off <= -14:
+                    edge_l.append(d)
+                elif 14 <= off <= 22:
+                    edge_r.append(d)
+        if min(len(center_d), len(edge_l), len(edge_r)) < 3:
+            return 0
+        avg_center = sum(center_d) / len(center_d)
+        avg_l = sum(edge_l) / len(edge_l)
+        avg_r = sum(edge_r) / len(edge_r)
+        avg_edge = (avg_l + avg_r) / 2
+        if avg_center < 0.072 and avg_center < avg_edge * 0.95:
+            if abs(avg_l - avg_r) / avg_edge < 0.25:
+                return 2
+        return 0
+        
 class EmitterCommunicator:
+
     def signalEoP():
-        MotionController.stop() #safety so we dont forget to stop the wheels
+        MotionController.stop()
         robot.step(timestep)
         emitter.send(struct.pack("c", b"E"))
         robot.step(timestep)
-    
+
     def signalLoP():
-        message = struct.pack('c', 'L'.encode()) # message = 'L' to activate lack of progress
-        emitter.send(message) # Send message
-        
+        emitter.send(struct.pack("c", b"L"))
+
     def requestGameInformation():
-        message = struct.pack('c', 'G'.encode()) # message = 'G' for game information
-        emitter.send(message) # send message
-        
+        emitter.send(struct.pack("c", b"G"))
+
     def sendMap():
-        MotionController.stop() #safety so we dont forget to stop the wheels
+        MotionController.stop()
         robot.step(timestep)
         final_np = np.array(finalMap, dtype=str)
-        
         s_bytes = struct.pack("2i", *final_np.shape)
         flatMap = ",".join(final_np.flatten())
-        a_bytes = s_bytes + flatMap.encode("utf-8")
-
-        emitter.send(a_bytes)
+        emitter.send(s_bytes + flatMap.encode("utf-8"))
         robot.step(timestep)
-
         emitter.send(struct.pack("c", b"M"))
         robot.step(timestep)
-
         EmitterCommunicator.signalEoP()
-        
-    def sendPos(victimType:str):
+
+    def sendPos(victimType: str):
         if victimType.isspace():
             print("Fehler: Kein VictimType angegeben, abbrechen")
             return
@@ -199,9 +228,7 @@ class EmitterCommunicator:
         emitter.send(struct.pack("i i c", int(gps.getValues()[0] * 100), int(gps.getValues()[2] * 100), bytes(victimType, "utf-8")))
         delay(1500)
 
-
 class ReceiverCommunicator:
-    lopTriggered = False
 
     def checkInput() -> bool:
         if receiver.getQueueLength() > 0:
@@ -210,22 +237,19 @@ class ReceiverCommunicator:
         return False
 
     def checkLoP() -> bool:
-        if ReceiverCommunicator.lopTriggered:
+        global lopTriggered
+        if lopTriggered==True:
             return True
         while ReceiverCommunicator.checkInput():
             receivedData = receiver.getBytes()
-            if len(receivedData) == 1:
-                tup = struct.unpack('c', receivedData)
-                if tup[0].decode("utf-8") == 'L':
-                    print("Detected Lack of Progress!")
-                    receiver.nextPacket()
-                    ReceiverCommunicator.lopTriggered = True
-                    return True
+            if len(receivedData) == 1 and struct.unpack('c', receivedData)[0].decode("utf-8") == 'L':
+                print("Detected Lack of Progress!")
+                receiver.nextPacket()
+                lopTriggered = True
+                return True
             receiver.nextPacket()
         return False
-
-
-
+    
     def checkGameInformation(): # FEHLER: Wenn ein Paket da ist, aber nicht 'G' ist, gibt die Funktion None zurück.
                                 # Im 'G'-Fall fehlt return True. Außerdem wird nextPacket() nur im 'G'-Fall aufgerufen,
                                 # sodass andere Pakete den Puffer blockieren.
@@ -237,62 +261,33 @@ class ReceiverCommunicator:
                 print(f'Game Score: {tup[1]}  Remaining time: {tup[2]}')
                 receiver.nextPacket() # Discard the current data packet
         pass
-
-class BaseStrategy: #NICHT GENUTZT
-    pass
-
-class GPSEvaluator: #für map2x nicht genutzt
-    def __init__(self):
-        self.newPoint = [gps.getValues()[0], gps.getValues()[2]]
-        self.lastPoint = [gps.getValues()[0], gps.getValues()[2]]
     
-    def updateValues(self):
-        self.lastPoint = self.newPoint
-        self.newPoint = [round(gps.getValues()[0], 3), round(gps.getValues()[2],3)]
+class MotionController:
 
-    def stuck(self):
-        self.updateValues()
-        if self.lastPoint == self.newPoint:
-            return True
-
-class MotionController: 
-
-    def moveStep(): #NEU geht von perfekten feldern bewegungen aus 
+    def moveStep():
         global yaw
         x = gps.getValues()[0]
         z = gps.getValues()[2]
         _, _, yaw = inertialUnit.getRollPitchYaw()
         rotation = (round(math.degrees(yaw) / 90) * 90) % 360
-
-        tileX,tileZ = MotionController.getTile(x,z)
+        tileX, tileZ = MotionController.getTile(x, z)
         if rotation == 0:
-            goalX = tileX
-            goalZ = tileZ - distanceTile
+            goalX, goalZ = tileX, tileZ - distanceTile
         elif rotation == 90:
-            goalX = tileX - distanceTile
-            goalZ = tileZ
+            goalX, goalZ = tileX - distanceTile, tileZ
         elif rotation == 180:
-            goalX = tileX
-            goalZ = tileZ + distanceTile
-        elif rotation == 270:
-            goalX = tileX + distanceTile
-            goalZ = tileZ
-
-        startX = x
-        startZ = z
-
-        distanceLeft = math.sqrt((goalX - x)**2 + (goalZ - z)**2) 
-
+            goalX, goalZ = tileX, tileZ + distanceTile
+        else:
+            goalX, goalZ = tileX + distanceTile, tileZ
+        startX, startZ = x, z
+        distanceLeft = math.sqrt((goalX - x)**2 + (goalZ - z)**2)
         while distanceLeft > precisionMoving:
-            if ReceiverCommunicator.checkLoP()==True:
+            if ReceiverCommunicator.checkLoP():
                 break
-
             x = gps.getValues()[0]
             z = gps.getValues()[2]
-
-            if ((x - startX) * (goalX - startX) + (z - startZ) * (goalZ - startZ) >= (goalX - startX) ** 2 + (goalZ - startZ) ** 2):
+            if ((x - startX) * (goalX - startX) + (z - startZ) * (goalZ - startZ) >= (goalX - startX)**2 + (goalZ - startZ)**2):
                 break
-
             distanceLeft = math.sqrt((goalX - x)**2 + (goalZ - z)**2)
             moveDoneProzent = (1 - distanceLeft / distanceTile)**25
             moveSpeed = min(6.28, 6.28 - 6.03 * (3 * moveDoneProzent**2 - 2 * moveDoneProzent**3))
@@ -300,13 +295,13 @@ class MotionController:
             if robot.step(timestep) == -1:
                 break
         MotionController.stop()
-		
-    def getTile(x,z):
+
+    def getTile(x, z):
         tileX = originPosX + round((x - originPosX) / distanceTile) * distanceTile
         tileZ = originPosZ + round((z - originPosZ) / distanceTile) * distanceTile
         return [tileX, tileZ]
 
-    def get2xMapCoordinates(x, z): #NEU
+    def get2xMapCoordinates(x, z):
         mapX2x = round((x - originPosX) / distanceTile) * 2 + 1
         mapZ2x = round((z - originPosZ) / distanceTile) * 2 + 1
         return [mapX2x, mapZ2x]
@@ -315,23 +310,22 @@ class MotionController:
         global yaw
         _, _, yaw = inertialUnit.getRollPitchYaw()
         rotation = yaw % (2 * math.pi)
-        remainingAngle = (rotation - math.radians(degree)) % (2*math.pi)
-        while precisionRotation / 2 < remainingAngle  < (2 * math.pi) - precisionRotation / 2:
-            turnDoneProzent= (1-remainingAngle/(2*math.pi))**25
+        remainingAngle = (rotation - math.radians(degree)) % (2 * math.pi)
+        while precisionRotation / 2 < remainingAngle < (2 * math.pi) - precisionRotation / 2:
+            turnDoneProzent = (1 - remainingAngle / (2 * math.pi))**25
             turnSpeed = 6.28 - 6.03 * (3 * turnDoneProzent**2 - 2 * turnDoneProzent**3)
             MotionController.turnRight(turnSpeed)
             if robot.step(timestep) == -1:
                 break
             _, _, yaw = inertialUnit.getRollPitchYaw()
-            rotation = yaw % (2 * math.pi)  
-            remainingAngle = (rotation - math.radians(degree)) % (2*math.pi)
+            rotation = yaw % (2 * math.pi)
+            remainingAngle = (rotation - math.radians(degree)) % (2 * math.pi)
         MotionController.stop()
 
-    
     def forward(speed=drive_speed):
         wheel1.setVelocity(speed)
         wheel2.setVelocity(speed)
-    
+
     def backward(speed=drive_speed):
         wheel1.setVelocity(-speed)
         wheel2.setVelocity(-speed)
@@ -339,7 +333,6 @@ class MotionController:
     def turnRight(speed=drive_speed):
         wheel1.setVelocity(-speed)
         wheel2.setVelocity(speed)
-
 
     def turnLeft(speed=drive_speed):
         wheel1.setVelocity(speed)
@@ -349,27 +342,16 @@ class MotionController:
         wheel1.setVelocity(0)
         wheel2.setVelocity(0)
 
-
-    def ninetyDegreeRotation(direction): #geht von perfekten 90° winkeln aus
+    def ninetyDegreeRotation(direction):
         global yaw
         _, _, yaw = inertialUnit.getRollPitchYaw()
-        print(f'start rotation {math.degrees(yaw)}')
-        if snapToGrid==True:
-            startRotation = round(math.degrees(yaw) / 90) * 90
-            print(f'start rotation (gerundet) {startRotation}')
+        startRotation = round(math.degrees(yaw) / 90) * 90 if snapToGrid else math.degrees(yaw)
+        if direction == "right":
+            MotionController.setDegreeRotation(startRotation - 90)
+        elif direction == "left":
+            MotionController.setDegreeRotation(startRotation + 90)
         else:
-            startRotation = math.degrees(yaw)
-        if (direction=="right"):
-            MotionController.setDegreeRotation(startRotation-90)
-        elif (direction=="left"):
-            MotionController.setDegreeRotation(startRotation+90)
-        else:
-            print("+++++++++++++++++++++++++++++++++++++++")
             print("FEHLER-FALSCHER-PARAMETER-DREHE-METHODE")
-            print("+++++++++++++++++++++++++++++++++++++++")
-        _, _, yaw = inertialUnit.getRollPitchYaw()
-        print(f'ende rotation {math.degrees(yaw)}')
-
             
 class CamEvaluator:
     
@@ -731,15 +713,15 @@ class CamEvaluator:
 
 camE = CamEvaluator()    
 
+class Strategy1:
 
-class Strategy1: #kann keine 180° drehung
     def step():
-        if LidarEvaluator.checkFrontWall() == 0: 
+        if MapingFullWalls2x.checkWall("front") == 0:
             MotionController.moveStep()
-        elif LidarEvaluator.checkLeftWall() == 0:
+        elif MapingFullWalls2x.checkWall("left") == 0:
             MotionController.ninetyDegreeRotation("left")
             MotionController.moveStep()
-        elif LidarEvaluator.checkRightWall() == 0:
+        elif MapingFullWalls2x.checkWall("right") == 0:
             MotionController.ninetyDegreeRotation("right")
             MotionController.moveStep()
         else:
@@ -747,13 +729,14 @@ class Strategy1: #kann keine 180° drehung
             MotionController.ninetyDegreeRotation("right")
 
 class RightHandStrategy:
+
     def step():
-        if LidarEvaluator.checkRightWall() == 0:
+        if MapingFullWalls2x.checkWall("right") == 0:
             MotionController.ninetyDegreeRotation("right")
             MotionController.moveStep()
-        elif LidarEvaluator.checkFrontWall() == 0:
+        elif MapingFullWalls2x.checkWall("front") == 0:
             MotionController.moveStep()
-        elif LidarEvaluator.checkLeftWall() == 0:
+        elif MapingFullWalls2x.checkWall("left") == 0:
             MotionController.ninetyDegreeRotation("left")
             MotionController.moveStep()
         else:
@@ -761,184 +744,308 @@ class RightHandStrategy:
             MotionController.ninetyDegreeRotation("right")
 
 class LeftHandStrategy:
+
     def step():
-        if LidarEvaluator.checkLeftWall() == 0:
+        if MapingFullWalls2x.checkWall("left") == 0:
             MotionController.ninetyDegreeRotation("left")
             MotionController.moveStep()
-        elif LidarEvaluator.checkFrontWall() == 0:
+        elif MapingFullWalls2x.checkWall("front") == 0:
             MotionController.moveStep()
-        elif LidarEvaluator.checkRightWall() == 0:
+        elif MapingFullWalls2x.checkWall("right") == 0:
             MotionController.ninetyDegreeRotation("right")
             MotionController.moveStep()
         else:
             MotionController.ninetyDegreeRotation("right")
             MotionController.ninetyDegreeRotation("right")
 
+class MapingFullWalls2x:
 
-class MapingFullWalls: #NEU
-
-    def addWallsToArray(direction, i, mapX2x, mapZ2x):
+    def getRotation(offset=0):
         global yaw
         _, _, yaw = inertialUnit.getRollPitchYaw()
-        rotation = (round((math.degrees(yaw) + direction) / 90) * 90) % 360
+        return (round((math.degrees(yaw) + offset) / 90) * 90) % 360
 
+    def mapWallCode(rotation, i):
+        # Wandelt Sensor-Code (i) je nach Blickrichtung in die passende map2x-Wand-ID um
+        if i in (1, 14):
+            return 1
+        if i == 10:
+            return 14 if rotation in (0, 180) else 15
+        # Reihenfolge der Richtungen: [0°, 90°, 180°, 270°]
+        idx = rotation // 90
+        if i in (2, 11, 15):
+            return [4, 3, 6, 2][idx]
+        if i in (3, 12, 16):
+            return [6, 2, 4, 3][idx]
+        if i in (7, 13, 17):
+            return [7, 9, 8, 10][idx]
+        return i
+
+    def updateMap():
+        mapX2x, mapZ2x = MapingFullWalls2x.addTileToArray()
+        scans = [
+            (0,   LidarEvaluator.checkFrontWall(), LidarEvaluator.checkMidFrontWall(), LidarEvaluator.checkFarFrontWall()),
+            (270, LidarEvaluator.checkRightWall(), LidarEvaluator.checkMidRightWall(), LidarEvaluator.checkFarRightWall()),
+            (180, LidarEvaluator.checkBackWall(),  LidarEvaluator.checkMidBackWall(),  LidarEvaluator.checkFarBackWall()),
+            (90,  LidarEvaluator.checkLeftWall(),  LidarEvaluator.checkMidLeftWall(),  LidarEvaluator.checkFarLeftWall()),
+        ]
+        for angle, near, mid, far in scans:
+            if MapingFullWalls2x.addWallsToArray(angle, near, mapX2x, mapZ2x) != 1:
+                if MapingFullWalls2x.addMidWallsToArray(angle, mid, mapX2x, mapZ2x) not in (14, 15): #so it dosent look beyond the wall
+                    MapingFullWalls2x.addFarWallsToArray(angle, far, mapX2x, mapZ2x)
+        MapingFullWalls2x.addRoundedWallsToArray()
+
+    def checkWall(direction):
+        angles = {"front": 0, "right": 270, "back": 180, "left": 90}
+        if direction not in angles:
+            print("FEHLER-FALSCHER-PARAMETER-CHECKWALL")
+            return 1
+        mapX2x, mapZ2x = MotionController.get2xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
+        rotation = MapingFullWalls2x.getRotation(angles[direction])
         if rotation == 0:
-            if i == 2: i = 4   # half to left
-            elif i == 3: i = 6 # half to right
-            if map2x[mapZ2x - 1][mapX2x] == -1:
-                map2x[mapZ2x - 1][mapX2x] = i
-
+            positions = [(mapX2x, mapZ2x - 1), (mapX2x, mapZ2x - 2)]
         elif rotation == 90:
-            if i == 2: i = 3   # half to bottom
-            elif i == 3: i = 2 # half to top
-            if map2x[mapZ2x][mapX2x - 1] == -1:
-                map2x[mapZ2x][mapX2x - 1] = i
-
+            positions = [(mapX2x - 1, mapZ2x), (mapX2x - 2, mapZ2x)]
         elif rotation == 180:
-            if i == 2: i = 6   # half to right
-            elif i == 3: i = 4 # half to left
-            if map2x[mapZ2x + 1][mapX2x] == -1:
-                map2x[mapZ2x + 1][mapX2x] = i
+            positions = [(mapX2x, mapZ2x + 1), (mapX2x, mapZ2x + 2)]
+        else:
+            positions = [(mapX2x + 1, mapZ2x), (mapX2x + 2, mapZ2x)]
+        for index, (x, z) in enumerate(positions):
+            if 0 <= z < len(map2x) and 0 <= x < len(map2x[0]):
+                value = map2x[z][x]
+                if index == 0 and value in (1, 2, 3, 4, 6, 7, 8, 9, 10, 14, 15):
+                    return value
+                if index == 1 and value not in (-1, 0, 5):
+                    return value
+        return 0
 
-        elif rotation == 270:
-            if i == 2: i = 2   # half to top
-            elif i == 3: i = 3 # half to bottom
-            if map2x[mapZ2x][mapX2x + 1] == -1:
-                map2x[mapZ2x][mapX2x + 1] = i
+    def addWallsToArray(direction, i, mapX2x, mapZ2x):
+        rotation = MapingFullWalls2x.getRotation(direction)
+        i = MapingFullWalls2x.mapWallCode(rotation, i)
+        if rotation == 0:
+            x, z = mapX2x, mapZ2x - 1
+        elif rotation == 90:
+            x, z = mapX2x - 1, mapZ2x
+        elif rotation == 180:
+            x, z = mapX2x, mapZ2x + 1
+        else:
+            x, z = mapX2x + 1, mapZ2x
+        if 0 <= z < len(map2x) and 0 <= x < len(map2x[0]):
+            oldValue = map2x[z][x]
+            if i != 0:
+                if oldValue in (-1, 0) or (oldValue in (2, 3, 4, 6, 7, 8, 9, 10) and i == 1):
+                    map2x[z][x] = i
+            elif oldValue == -1:
+                map2x[z][x] = 0
+        return i
+
+    def writeDistantWall(direction, i, stepOffset, mapX2x, mapZ2x):
+        if i == 0:
+            return 0
+        rotation = MapingFullWalls2x.getRotation(direction)
+        i = MapingFullWalls2x.mapWallCode(rotation, i)
+        if rotation == 0:
+            if mapZ2x - 2 < 1:
+                MapingFullWalls2x.expandUp2x()
+                mapX2x, mapZ2x = MotionController.get2xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
+            x, z = mapX2x, mapZ2x - stepOffset
+        elif rotation == 90:
+            if mapX2x - 2 < 1:
+                MapingFullWalls2x.expandLeft2x()
+                mapX2x, mapZ2x = MotionController.get2xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
+            x, z = mapX2x - stepOffset, mapZ2x
+        elif rotation == 180:
+            if mapZ2x + 2 >= len(map2x):
+                MapingFullWalls2x.expandDown2x()
+            x, z = mapX2x, mapZ2x + stepOffset
+        else:
+            if mapX2x + 2 >= len(map2x[0]):
+                MapingFullWalls2x.expandRight2x()
+            x, z = mapX2x + stepOffset, mapZ2x
+        if map2x[z][x] == -1:
+            map2x[z][x] = i
+        return i
+
+    def addMidWallsToArray(direction, i, mapX2x, mapZ2x):
+        return MapingFullWalls2x.writeDistantWall(direction, i, 2, mapX2x, mapZ2x)
+
+    def addFarWallsToArray(direction, i, mapX2x, mapZ2x):
+        return MapingFullWalls2x.writeDistantWall(direction, i, 3, mapX2x, mapZ2x)
 
     def addTileToArray():
         mapX2x, mapZ2x = MotionController.get2xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
-        
         if mapX2x < 1:
-            MapingFullWalls.expandLeft2x()
+            MapingFullWalls2x.expandLeft2x()
             mapX2x, mapZ2x = MotionController.get2xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
-
         if mapZ2x < 1:
-            MapingFullWalls.expandUp2x()
+            MapingFullWalls2x.expandUp2x()
             mapX2x, mapZ2x = MotionController.get2xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
-
         if mapZ2x >= len(map2x):
-            MapingFullWalls.expandDown2x()
-
+            MapingFullWalls2x.expandDown2x()
         if mapX2x >= len(map2x[0]):
-            MapingFullWalls.expandRight2x()
+            MapingFullWalls2x.expandRight2x()
 
         if map2x[mapZ2x][mapX2x] == -1:
             map2x[mapZ2x][mapX2x] = 0
-
-        
-        MapingFullWalls.addWallsToArray(0, LidarEvaluator.checkFrontWall(), mapX2x, mapZ2x)   #front
-        MapingFullWalls.addWallsToArray(270, LidarEvaluator.checkRightWall(), mapX2x, mapZ2x) #right
-        MapingFullWalls.addWallsToArray(180, LidarEvaluator.checkBackWall(), mapX2x, mapZ2x)  #back
-        MapingFullWalls.addWallsToArray(90, LidarEvaluator.checkLeftWall(), mapX2x, mapZ2x)   #left
-
-        print(f"Tile: ({(mapX2x - 1) / 2}, {(mapZ2x - 1) / 2})")
-
-
-        
+        return mapX2x, mapZ2x
 
     def expandRight2x():
         for row in map2x:
-            row.append(-1)
-            row.append(-1)
-    
+            row.extend([-1, -1])
+
     def expandLeft2x():
         global originPosX
         for row in map2x:
-            row.insert(0, -1)
-            row.insert(0, -1)
+            row[:0] = [-1, -1]
         originPosX -= distanceTile
 
     def expandDown2x():
         map2x.append([-1] * len(map2x[0]))
         map2x.append([-1] * len(map2x[0]))
-    
+
     def expandUp2x():
         global originPosZ
         map2x.insert(0, [-1] * len(map2x[0]))
         map2x.insert(0, [-1] * len(map2x[0]))
         originPosZ -= distanceTile
 
+    def getRobotCorners(mapX2x, mapZ2x, rotation):
+        corners = {
+            0: [(-1,-1), (1,-1), (1,1), (-1,1)],
+            90: [(-1,1), (-1,-1), (1,-1), (1,1)],
+            180: [(1,1), (-1,1), (-1,-1), (1,-1)],
+            270: [(1,-1), (1,1), (-1,1), (-1,-1)],
+        }
+        name = ("front_left", "front_right", "back_right", "back_left")
+        coords=corners[rotation%360]
+        result = {}
+        for i in range(4):
+            result[name[i]] = (mapX2x + coords[i][0], mapZ2x + coords[i]+[1])
+        return result
+
+    def addRoundedWallsToArray():
+        rotation = MapingFullWalls2x.getRotation()
+        for corner_name in ("front_left", "front_right", "back_left", "back_right"):
+            detection = LidarEvaluator.checkRoundedCorner(corner_name)
+            if detection == 0:
+                continue
+            mapX2x, mapZ2x = MotionController.get2xMapCoordinates(
+                gps.getValues()[0], gps.getValues()[2])
+            cx, cz = MapingFullWalls2x.getRobotCorners(mapX2x, mapZ2x, rotation)[corner_name]
+            while cx < 0 or cz < 0 or cz >= len(map2x) or cx >= len(map2x[0]):
+                if cx < 0:
+                    MapingFullWalls2x.expandLeft2x()
+                elif cz < 0:
+                    MapingFullWalls2x.expandUp2x()
+                elif cz >= len(map2x):
+                    MapingFullWalls2x.expandDown2x()
+                elif cx >= len(map2x[0]):
+                    MapingFullWalls2x.expandRight2x()
+                mapX2x, mapZ2x = MotionController.get2xMapCoordinates(
+                    gps.getValues()[0], gps.getValues()[2])
+                cx, cz = MapingFullWalls2x.getRobotCorners(
+                    mapX2x, mapZ2x, rotation)[corner_name]
+            code = 20 if detection == 2 else 21
+            old = map2x[cz][cx]
+            if old in (-1, 0):
+                map2x[cz][cx] = code
+            elif old == 21 and detection == 2:
+                map2x[cz][cx] = 20
+
     def printMap2x():
         for row in map2x:
             print(row)
 
-class finalMapping: #NEU
+class finalMapping:
+
+    def addRoundedWallsToFinalMap():
+        # Find rounded walls in map2x
+        for row in range(1, len(map2x) - 1, 2):
+            for col in range(1, len(map2x[0]) - 1, 2):
+                val = map2x[row][col]
+                if val not in (7, 8, 9, 10):
+                    continue
+                left  = map2x[row][col - 1]
+                right = map2x[row][col + 1]
+                up    = map2x[row - 1][col]
+                down  = map2x[row + 1][col]
+                r2, c2 = row * 2, col * 2
+                # Horizontal rounded wall 
+                if left in (2, 3, 7, 8) and right in (2, 3, 7, 8):
+                    finalMap[r2][c2 - 2] = '0'
+                    finalMap[r2][c2 - 1] = '1'
+                    finalMap[r2][c2]     = '1'
+                    finalMap[r2][c2 + 1] = '1'
+                    finalMap[r2][c2 + 2] = '0'
+                # Vertical rounded wall 
+                elif up in (4, 6, 9, 10) and down in (4, 6, 9, 10):
+                    finalMap[r2 - 2][c2] = '0'
+                    finalMap[r2 - 1][c2] = '1'
+                    finalMap[r2][c2]     = '1'
+                    finalMap[r2 + 1][c2] = '1'
+                    finalMap[r2 + 2][c2] = '0'
+
     def convertMap2xToFinalMap():
         finalMap.clear()
-        for r in range((len(map2x)-1)*2+1):
-            row = ['0'] * ((len(map2x[0])-1)*2+1)   #füllt die finalMap mit 0
-            finalMap.append(row)    
-
+        for _ in range((len(map2x) - 1) * 2 + 1):
+            finalMap.append(['0'] * ((len(map2x[0]) - 1) * 2 + 1))
         startFinalMapX, startFinalMapZ = MotionController.get2xMapCoordinates(initX, initZ)
-        startFinalMapX=startFinalMapX*2
-        startFinalMapZ=startFinalMapZ*2
-
-        finalMapping.setTileFinalMap(startFinalMapX, startFinalMapZ,'5')
-
+        finalMapping.setTileFinalMap(startFinalMapX * 2, startFinalMapZ * 2, '5')
         finalMapping.addWallsToFinalMap()
-
+        finalMapping.addRoundedWallsToFinalMap()
         finalMapping.printFinalMap()
 
     def addWallsToFinalMap():
         for row in range(len(map2x)):
             for col in range(len(map2x[0])):
-                if map2x[row][col] == 1:
-                    if row % 2 == 0:  # Horizontal wall
-                        finalMap[row*2][col*2 - 2] = '1'
-                        finalMap[row*2][col*2 - 1] = '1'
-                        finalMap[row*2][col*2]     = '1'
-                        finalMap[row*2][col*2 + 1] = '1'
-                        finalMap[row*2][col*2 + 2] = '1'
-                    else:           # Vertical wall
-                        finalMap[row*2 - 2][col*2] = '1'
-                        finalMap[row*2 - 1][col*2] = '1'
-                        finalMap[row*2][col*2]     = '1'
-                        finalMap[row*2 + 1][col*2] = '1'
-                        finalMap[row*2 + 2][col*2] = '1'
-                elif map2x[row][col] == 2:  # half to top
-                    finalMap[row*2 - 2][col*2] = '1'
-                    finalMap[row*2 - 1][col*2] = '1'
-                    finalMap[row*2][col*2]     = '1'
-                elif map2x[row][col] == 3:  # half to bottom
-                    finalMap[row*2][col*2]     = '1'
-                    finalMap[row*2 + 1][col*2] = '1'
-                    finalMap[row*2 + 2][col*2] = '1'
-                elif map2x[row][col] == 4:  # half to left
-                    finalMap[row*2][col*2 - 2] = '1'
-                    finalMap[row*2][col*2 - 1] = '1'
-                    finalMap[row*2][col*2]     = '1'
-                elif map2x[row][col] == 6:  # half to right
-                    finalMap[row*2][col*2]     = '1'
-                    finalMap[row*2][col*2 + 1] = '1'
-                    finalMap[row*2][col*2 + 2] = '1'
+                val = map2x[row][col]
+                r2, c2 = row * 2, col * 2
+                if val == 1:
+                    for k in range(-2, 3):
+                        if row % 2 == 0:
+                            finalMap[r2][c2 + k] = '1'
+                        else:
+                            finalMap[r2 + k][c2] = '1'
+                elif val == 14:
+                    for k in range(-2, 3):
+                        finalMap[r2][c2 + k] = '1'
+                elif val == 15:
+                    for k in range(-2, 3):
+                        finalMap[r2 + k][c2] = '1'
+                elif val in (2, 7):
+                    for k in range(-2, 1):
+                        finalMap[r2 + k][c2] = '1'
+                elif val in (3, 8):
+                    for k in range(0, 3):
+                        finalMap[r2 + k][c2] = '1'
+                elif val in (4, 9):
+                    for k in range(-2, 1):
+                        finalMap[r2][c2 + k] = '1'
+                elif val in (6, 10):
+                    for k in range(0, 3):
+                        finalMap[r2][c2 + k] = '1'
 
-
-    def setTileFinalMap(MapX,MapZ,i):
-
+    def setTileFinalMap(MapX, MapZ, i):
         finalMap[MapZ - 1][MapX - 1] = i
         finalMap[MapZ - 1][MapX + 1] = i
         finalMap[MapZ + 1][MapX - 1] = i
         finalMap[MapZ + 1][MapX + 1] = i
 
-
     def printFinalMap():
         for row in finalMap:
             print(row)
+
 
 MotionController.stop()
 delayTicks(5)
 originPosX = gps.getValues()[0]
 originPosZ = gps.getValues()[2]
-initX, initZ = MotionController.getTile(gps.getValues()[0],gps.getValues()[2])
-
-
+initX, initZ = MotionController.getTile(gps.getValues()[0], gps.getValues()[2])
 
 while robot.step(timestep) != -1 and not ReceiverCommunicator.checkLoP():
-    print("--------------")
-    MapingFullWalls.addTileToArray()
+    MapingFullWalls2x.updateMap()
     RightHandStrategy.step()
-    MapingFullWalls.printMap2x()
+
 finalMapping.convertMap2xToFinalMap()
 EmitterCommunicator.sendMap()
 robot.step(timestep)
