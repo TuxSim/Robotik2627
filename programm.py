@@ -920,7 +920,7 @@ class MapingFullWalls2x:
         coords=corners[rotation%360]
         result = {}
         for i in range(4):
-            result[name[i]] = (mapX2x + coords[i][0], mapZ2x + coords[i]+[1])
+            result[name[i]] = (mapX2x + coords[i][0], mapZ2x + coords[i][1])
         return result
 
     def addRoundedWallsToArray():
