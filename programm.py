@@ -1258,6 +1258,7 @@ MappingTiles1x.updateTile("Start")
 #muss aber am anfang in eine freie richtung hinschauen, check muss noch hinzugefügt werden
 
 while robot.step(timestep) != -1 and not ReceiverCommunicator.checkLoP():
+	MapingFullWalls2x.updateMap()
     MappingTiles1x.getTile().visited = True
     Strategies.RightHandStrategyStep()
     if MappingTiles1x.getTile().tileType == "Start":
