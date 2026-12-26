@@ -24,7 +24,7 @@ precisionRotation= math.radians(0.5)
 finalMap = []
 map2x = [  #NEU
     [-1, -1, -1,],
-    [-1, 5, -1,],
+    [-1, -1, -1,],
     [-1, -1, -1,],
 ]
 
@@ -75,30 +75,46 @@ class UsSensorEvaluator:
         if 0.55<distanceSensor.getValue()<0.57:
             print("USHole")
             return True
+        return False
 
 class ColorSensor:
-    
+
     def readColor():
         image = colorSensor.getImage()
-
         r = colorSensor.imageGetRed(image, 1, 0, 0)
         g = colorSensor.imageGetGreen(image, 1, 0, 0)
         b = colorSensor.imageGetBlue(image, 1, 0, 0)
-        
-        return [r,g,b]
-    
+        return [r, g, b]
+
+    def getTileType():
+        r, g, b = ColorSensor.readColor()
+        if r < 40 and g < 40 and b < 40:
+            print("ColorHole")
+            return "hole"
+        elif r > 140 and (r - b) > 35 and (g - b) > 20 and r >= g:
+            return "Swamp"
+        elif 65 < r < 115 and abs(r - g) < 12 and 0 <= (b - g) < 25:
+            return "Checkpoint"
+        elif b > 200 and r < 130 and g < 130:
+            return "blue"  
+        elif r > 110 and b > 160 and g < 130 and (b - g) > 60:
+            return "purple"
+        #elif r > 200 and g > 200 and b < 130:
+        #    return "yellow"  
+        #elif g > 180 and r < 130 and b < 130:
+        #    return "green"  
+        #elif r > 200 and 100 < g < 190 and b < 110:
+        #    return "orange" 
+        #elif r > 180 and g < 110 and b < 110:
+        #    return "red"  
+        return "unknown"
+
     def checkHole():
-        image = colorSensor.getImage()
+        if ColorSensor.getTileType()=="hole":
+            return True
+        return False
 
-        r = colorSensor.imageGetRed(image, 1, 0, 0)
-        g = colorSensor.imageGetGreen(image, 1, 0, 0)
-        b = colorSensor.imageGetBlue(image, 1, 0, 0)
-        
-        if ((r<40)and(g<40)and(b<40)):#überpüfe vorne auf Loch mit Colorsensor
-                print ("ColorHole")
-                return True
-                
-                
+
 class LidarEvaluator:
     # Evaluates three Lidar rays and returns a wall classification.
     def checkRange(a, b, c, min_ac, max_ac, min_b, max_b, codes):
@@ -284,6 +300,7 @@ class MotionController:
             if robot.step(timestep) == -1:
                 break
         MotionController.stop()
+        MovementEvaluator.updateFrontTile()
 
     def getTile(x, z):
         tileX = originPosX + round((x - originPosX) / distanceTile) * distanceTile
@@ -294,6 +311,12 @@ class MotionController:
         mapX2x = round((x - originPosX) / distanceTile) * 2 + 1
         mapZ2x = round((z - originPosZ) / distanceTile) * 2 + 1
         return [mapX2x, mapZ2x]
+
+    def get1xMapCoordinates(x, z):
+        mapX1x = round((x - originPosX) / distanceTile)
+        mapZ1x = round((z - originPosZ) / distanceTile)
+        return [mapX1x, mapZ1x]
+
 
     def setDegreeRotation(degree):
         global yaw
@@ -310,6 +333,7 @@ class MotionController:
             rotation = yaw % (2 * math.pi)
             remainingAngle = (rotation - math.radians(degree)) % (2 * math.pi)
         MotionController.stop()
+        MovementEvaluator.updateFrontTile()
 
     def forward(speed=drive_speed):
         wheel1.setVelocity(speed)
@@ -341,7 +365,34 @@ class MotionController:
             MotionController.setDegreeRotation(startRotation + 90)
         else:
             print("FEHLER-FALSCHER-PARAMETER-DREHE-METHODE")
-            
+
+class MovementEvaluator:
+
+    def checkWall(direction):
+        return MapingFullWalls2x.checkWall(direction)
+
+    def updateFrontTile():
+        tileType = ColorSensor.getTileType()
+        if ColorSensor.checkHole() or UsSensorEvaluator.checkHoleInFront():
+            MappingTiles1x.updateFrontTile("hole")
+        elif tileType == "Swamp":
+            MappingTiles1x.updateFrontTile("Swamp")
+        elif tileType == "Checkpoint":
+            MappingTiles1x.updateFrontTile("Checkpoint")
+        #Transition tiles
+        elif tileType == "blue":
+            MappingTiles1x.updateFrontTile("blue") 
+        elif tileType == "purple":
+            MappingTiles1x.updateFrontTile("purple")
+        elif tileType == "yellow":
+            MappingTiles1x.updateFrontTile("yellow")
+        elif tileType == "green":
+            MappingTiles1x.updateFrontTile("green")
+        elif tileType == "orange":
+            MappingTiles1x.updateFrontTile("orange")
+        elif tileType == "red":
+            MappingTiles1x.updateFrontTile("red")
+
 class CamEvaluator:
     
     def check(self) -> str:
@@ -702,51 +753,6 @@ class CamEvaluator:
 
 camE = CamEvaluator()    
 
-class Strategy1:
-
-    def step():
-        if MapingFullWalls2x.checkWall("front") == 0:
-            MotionController.moveStep()
-        elif MapingFullWalls2x.checkWall("left") == 0:
-            MotionController.ninetyDegreeRotation("left")
-            MotionController.moveStep()
-        elif MapingFullWalls2x.checkWall("right") == 0:
-            MotionController.ninetyDegreeRotation("right")
-            MotionController.moveStep()
-        else:
-            MotionController.ninetyDegreeRotation("right")
-            MotionController.ninetyDegreeRotation("right")
-
-class RightHandStrategy:
-
-    def step():
-        if MapingFullWalls2x.checkWall("right") == 0:
-            MotionController.ninetyDegreeRotation("right")
-            MotionController.moveStep()
-        elif MapingFullWalls2x.checkWall("front") == 0:
-            MotionController.moveStep()
-        elif MapingFullWalls2x.checkWall("left") == 0:
-            MotionController.ninetyDegreeRotation("left")
-            MotionController.moveStep()
-        else:
-            MotionController.ninetyDegreeRotation("right")
-            MotionController.ninetyDegreeRotation("right")
-
-class LeftHandStrategy:
-
-    def step():
-        if MapingFullWalls2x.checkWall("left") == 0:
-            MotionController.ninetyDegreeRotation("left")
-            MotionController.moveStep()
-        elif MapingFullWalls2x.checkWall("front") == 0:
-            MotionController.moveStep()
-        elif MapingFullWalls2x.checkWall("right") == 0:
-            MotionController.ninetyDegreeRotation("right")
-            MotionController.moveStep()
-        else:
-            MotionController.ninetyDegreeRotation("right")
-            MotionController.ninetyDegreeRotation("right")
-
 class MapingFullWalls2x:
 
     def getRotation(offset=0):
@@ -881,22 +887,26 @@ class MapingFullWalls2x:
     def expandRight2x():
         for row in map2x:
             row.extend([-1, -1])
+        MappingTiles1x.expandRight1x()
 
     def expandLeft2x():
         global originPosX
         for row in map2x:
             row[:0] = [-1, -1]
         originPosX -= distanceTile
+        MappingTiles1x.expandLeft1x()
 
     def expandDown2x():
         map2x.append([-1] * len(map2x[0]))
         map2x.append([-1] * len(map2x[0]))
+        MappingTiles1x.expandDown1x()
 
     def expandUp2x():
         global originPosZ
         map2x.insert(0, [-1] * len(map2x[0]))
         map2x.insert(0, [-1] * len(map2x[0]))
         originPosZ -= distanceTile
+        MappingTiles1x.expandUp1x()
 
     def getRobotCorners(mapX2x, mapZ2x, rotation):
         corners = {
@@ -944,6 +954,134 @@ class MapingFullWalls2x:
     def printMap2x():
         for row in map2x:
             print(row)
+    
+class MappingTiles1x:
+
+    def updateTile(tileType="unknown", pic=None):
+        tile = MappingTiles1x.getTile()
+        tile.visited = True
+
+        if tileType != "unknown":
+            tile.tileType = tileType
+
+        if pic is not None:
+            tile.pic = pic
+
+    def updateFrontTile(tileType, pic=None):
+        mapX1x, mapZ1x = MotionController.get1xMapCoordinates(
+            gps.getValues()[0], gps.getValues()[2]
+        )
+
+        rotation = MapingFullWalls2x.getRotation()
+        offsets = {
+            0: (0, -1),
+            90: (-1, 0),
+            180: (0, 1),
+            270: (1, 0)
+        }
+
+        dx, dz = offsets[rotation]
+        nx, nz = mapX1x + dx, mapZ1x + dz
+
+        # Expand both maps if necessary
+        while nx < 0 or nz < 0 or nx >= len(map1x[0]) or nz >= len(map1x):
+
+            if nx < 0:
+                MapingFullWalls2x.expandLeft2x()
+            elif nz < 0:
+                MapingFullWalls2x.expandUp2x()
+            elif nx >= len(map1x[0]):
+                MapingFullWalls2x.expandRight2x()
+            elif nz >= len(map1x):
+                MapingFullWalls2x.expandDown2x()
+
+            mapX1x, mapZ1x = MotionController.get1xMapCoordinates(
+                gps.getValues()[0], gps.getValues()[2]
+            )
+
+            nx, nz = mapX1x + dx, mapZ1x + dz
+
+        tile = map1x[nz][nx]
+        tile.tileType = tileType
+
+        if pic is not None:
+            tile.pic = pic
+
+    def getTile():
+        mapX1x, mapZ1x = MotionController.get1xMapCoordinates(
+            gps.getValues()[0], gps.getValues()[2]
+        )
+
+        if mapX1x < 0:
+            MapingFullWalls2x.expandLeft2x()
+            mapX1x, mapZ1x = MotionController.get1xMapCoordinates(
+                gps.getValues()[0], gps.getValues()[2]
+            )
+
+        if mapZ1x < 0:
+            MapingFullWalls2x.expandUp2x()
+            mapX1x, mapZ1x = MotionController.get1xMapCoordinates(
+                gps.getValues()[0], gps.getValues()[2]
+            )
+
+        if mapX1x >= len(map1x[0]):
+            MapingFullWalls2x.expandRight2x()
+
+        if mapZ1x >= len(map1x):
+            MapingFullWalls2x.expandDown2x()
+
+        return map1x[mapZ1x][mapX1x]
+
+    def getFrontTile():
+        mapX1x, mapZ1x = MotionController.get1xMapCoordinates(
+            gps.getValues()[0], gps.getValues()[2]
+        )
+
+        rotation = MapingFullWalls2x.getRotation()
+        offsets = {
+            0: (0, -1),
+            90: (-1, 0),
+            180: (0, 1),
+            270: (1, 0)
+        }
+
+        dx, dz = offsets[rotation]
+        nx, nz = mapX1x + dx, mapZ1x + dz
+
+        if 0 <= nz < len(map1x) and 0 <= nx < len(map1x[0]):
+            return map1x[nz][nx]
+
+        return None
+
+    def isHoleInFront():
+        tile = MappingTiles1x.getFrontTile()
+        return tile is not None and tile.tileType == "hole"
+
+    def expandRight1x():
+        for row in map1x:
+            row.append(Tile())
+
+    def expandLeft1x():
+        for row in map1x:
+            row.insert(0, Tile())
+
+    def expandDown1x():
+        map1x.append([Tile() for _ in range(len(map1x[0]))])
+
+    def expandUp1x():
+        map1x.insert(0, [Tile() for _ in range(len(map1x[0]))])
+
+    def printMap1x():
+        for row in map1x:
+            print([(t.tileType, t.visited, t.pic) for t in row])
+
+        
+
+class Tile:
+    def __init__(self, visited=False, tileType="unknown", pic=None):
+        self.visited = visited
+        self.tileType = tileType 
+        self.pic = pic
 
 class finalMapping:
 
@@ -982,7 +1120,6 @@ class finalMapping:
         finalMapping.setTileFinalMap(startFinalMapX * 2, startFinalMapZ * 2, '5')
         finalMapping.addWallsToFinalMap()
         finalMapping.addRoundedWallsToFinalMap()
-        finalMapping.printFinalMap()
 
     def addWallsToFinalMap():
         for row in range(len(map2x)):
@@ -1019,7 +1156,7 @@ class finalMapping:
         finalMap[MapZ - 1][MapX + 1] = i
         finalMap[MapZ + 1][MapX - 1] = i
         finalMap[MapZ + 1][MapX + 1] = i
-		
+
     def addOuterWalls():
         for col in range(len(finalMap[0])):
             finalMap[0][col] = '1'
@@ -1028,23 +1165,108 @@ class finalMapping:
         for row in range(len(finalMap)):
             finalMap[row][0] = '1'
             finalMap[row][-1] = '1'
-	
+
     def printFinalMap():
         for row in finalMap:
             print(row)
 
+    def addAllTiles():
+        for row in range(len(map1x)):
+            for col in range(len(map1x[0])):
+                tile = map1x[row][col]
+                if tile.tileType == "hole":
+                    finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, '2')
+                if tile.tileType == "Swamp":
+                    finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, '3')
+                if tile.tileType == "Checkpoint":
+                    finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, '4')
+                if tile.tileType == "Start":
+                    finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, '5')
+                if tile.tileType == "blue":
+                    finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, 'b')
+                if tile.tileType == "purple":
+                    finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, 'p')
+
+
+class Strategies:
+
+    def Strategy1Step():
+        if MapingFullWalls2x.checkWall("front") == 0:
+            MotionController.moveStep()
+        elif MapingFullWalls2x.checkWall("left") == 0:
+            MotionController.ninetyDegreeRotation("left")
+            MotionController.moveStep()
+        elif MapingFullWalls2x.checkWall("right") == 0:
+            MotionController.ninetyDegreeRotation("right")
+            MotionController.moveStep()
+        else:
+            MotionController.ninetyDegreeRotation("right")
+            MotionController.ninetyDegreeRotation("right")
+
+    def RightHandStrategyStep():
+        if MovementEvaluator.checkWall("right") == 0:
+            MotionController.ninetyDegreeRotation("right")
+
+            if not MappingTiles1x.isHoleInFront():
+                MotionController.moveStep()
+                return
+            else:
+                MotionController.ninetyDegreeRotation("left")
+
+        if MovementEvaluator.checkWall("front") == 0:
+            if not MappingTiles1x.isHoleInFront():
+                MotionController.moveStep()
+                return
+
+        if MovementEvaluator.checkWall("left") == 0:
+            MotionController.ninetyDegreeRotation("left")
+
+            if not MappingTiles1x.isHoleInFront():
+                MotionController.moveStep()
+                return
+            else:
+                MotionController.ninetyDegreeRotation("right")
+
+        MotionController.ninetyDegreeRotation("right")
+        MotionController.ninetyDegreeRotation("right")
+
+        if not MappingTiles1x.isHoleInFront():
+            MotionController.moveStep()
+
+    def LeftHandStrategyStep():
+        if MapingFullWalls2x.checkWall("left") == 0:
+            MotionController.ninetyDegreeRotation("left")
+            MotionController.moveStep()
+        elif MapingFullWalls2x.checkWall("front") == 0:
+            MotionController.moveStep()
+        elif MapingFullWalls2x.checkWall("right") == 0:
+            MotionController.ninetyDegreeRotation("right")
+            MotionController.moveStep()
+        else:
+            MotionController.ninetyDegreeRotation("right")
+            MotionController.ninetyDegreeRotation("right")
 
 MotionController.stop()
 delayTicks(5)
 originPosX = gps.getValues()[0]
 originPosZ = gps.getValues()[2]
 initX, initZ = MotionController.getTile(gps.getValues()[0], gps.getValues()[2])
+map1x = [[Tile()]]
+MappingTiles1x.updateTile("Start")
+
 
 while robot.step(timestep) != -1 and not ReceiverCommunicator.checkLoP():
     MapingFullWalls2x.updateMap()
-    RightHandStrategy.step()
+    MappingTiles1x.getTile().visited = True
+    Strategies.RightHandStrategyStep()
+    if MappingTiles1x.getTile().tileType == "Start":
+        break
 
+MapingFullWalls2x.printMap2x()
+MappingTiles1x.printMap1x()
 finalMapping.convertMap2xToFinalMap()
 finalMapping.addOuterWalls()
+finalMapping.addAllTiles()
+finalMapping.printFinalMap()
 EmitterCommunicator.sendMap()
 robot.step(timestep)
