@@ -301,6 +301,7 @@ class MotionController:
                 break
         MotionController.stop()
         MovementEvaluator.updateFrontTile()
+		MapingFullWalls2x.updateMap()
 
     def getTile(x, z):
         tileX = originPosX + round((x - originPosX) / distanceTile) * distanceTile
@@ -334,6 +335,7 @@ class MotionController:
             remainingAngle = (rotation - math.radians(degree)) % (2 * math.pi)
         MotionController.stop()
         MovementEvaluator.updateFrontTile()
+		MapingFullWalls2x.updateMap()
 
     def forward(speed=drive_speed):
         wheel1.setVelocity(speed)
@@ -1253,10 +1255,9 @@ originPosZ = gps.getValues()[2]
 initX, initZ = MotionController.getTile(gps.getValues()[0], gps.getValues()[2])
 map1x = [[Tile()]]
 MappingTiles1x.updateTile("Start")
-
+#muss aber am anfang in eine freie richtung hinschauen, check muss noch hinzugefügt werden
 
 while robot.step(timestep) != -1 and not ReceiverCommunicator.checkLoP():
-    MapingFullWalls2x.updateMap()
     MappingTiles1x.getTile().visited = True
     Strategies.RightHandStrategyStep()
     if MappingTiles1x.getTile().tileType == "Start":
