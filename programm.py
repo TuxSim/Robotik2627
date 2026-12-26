@@ -71,21 +71,10 @@ def delay(time:int):
 			return None
 
 class UsSensorEvaluator:
-    def __init__(self):
-        self.holeInFront = False
-
-    def updateHole(self):
-        if distanceSensor.getValue()>0.79:
-            self.holeInFront = True
-    
-    def checkHoleInFront(self):
-        if 0.51<distanceSensor.getValue()<0.55:
-            print("us loch")
+    def checkHoleInFront():
+        if 0.55<distanceSensor.getValue()<0.57:
+            print("USHole")
             return True
-        
-        elif distanceSensor.getValue()<0.2:
-                  print("kein Loch")
-                  self.holeInFront = False
 
 class ColorSensor:
     
@@ -105,10 +94,10 @@ class ColorSensor:
         g = colorSensor.imageGetGreen(image, 1, 0, 0)
         b = colorSensor.imageGetBlue(image, 1, 0, 0)
         
-        if ((r<50)and(g<50)and(b<50)):#überpüfe vorne auf Loch mit Colorsensor
-                print ("Loch")
-                
+        if ((r<40)and(g<40)and(b<40)):#überpüfe vorne auf Loch mit Colorsensor
+                print ("ColorHole")
                 return True
+                
                 
 class LidarEvaluator:
     # Evaluates three Lidar rays and returns a wall classification.
