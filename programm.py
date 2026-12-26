@@ -93,7 +93,7 @@ class ColorSensor:
             return "hole"
         elif r > 140 and (r - b) > 35 and (g - b) > 20 and r >= g:
             return "Swamp"
-        elif 65 < r < 115 and abs(r - g) < 12 and 0 <= (b - g) < 25:
+        elif 65 < r < 115 and abs(r - g) < 12 and 8 <= (b - g) < 25:
             return "Checkpoint"
         elif b > 200 and r < 130 and g < 130:
             return "blue"  
