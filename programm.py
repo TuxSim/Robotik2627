@@ -106,7 +106,7 @@ class ColorSensor:
     def getTileType():
         r, g, b = ColorSensor.readColor()
         print(f'rot: {r}, grün  {g}, blau {b}')
-        if r < 32 and g < 32 and b < 32:
+        if r < 30 and g < 30 and b < 30:
             logging.info("ColorHole")
             return "hole"
         elif r < 10 and 190 < g < 205 and 190 < b < 205:
@@ -115,21 +115,27 @@ class ColorSensor:
         elif 165 < r < 175 and 130 < g < 145 and 70 < b < 80:
             logging.info("Swamp")
             return "Swamp"
-        elif 45 < r < 60 and 45 < g < 60 and 45 < b < 60:
+        elif 30 < r < 60 and 30 < g < 60 and 30 < b < 60 and abs(min(r,g,b)-max(r,g,b))<5:
             logging.info("Checkpoint")
             return "Checkpoint"
         elif 45 < r < 55 and 45 < g < 55 and 230 < b < 240:
+            logging.info("blue")
             return "blue"
         elif 105 < r < 115 and 40 < g < 55 and 180 < b < 200:
+            logging.info("purple")
             return "purple"
-        #elif r > 200 and g > 200 and b < 130:
-        #    return "yellow"
-        #elif g > 180 and r < 130 and b < 130:
-        #    return "green"
-        #elif r > 200 and 100 < g < 190 and b < 110:
-        #    return "orange"
-        #elif r > 180 and g < 110 and b < 110:
-        #    return "red"
+        elif 225 < r < 240 and 225 < g < 240 and 40 < b < 55:
+            logging.info("yellow")
+            return "yellow"
+        elif 20 < r < 40 and 220 < g < 235 and 20 < b < 40:
+            logging.info("green")
+            return "green"
+        elif 225 < r and 180 < g < 195 and 40 < b < 55:
+            logging.info("orange")
+            return "orange"
+        elif 230 < r and 40 < g < 55 and 40 < b < 55:
+            logging.info("red")
+            return "red"
         return "unknown"
 
     def checkHole():
@@ -1230,16 +1236,26 @@ class finalMapping:
                 tile = map1x[row][col]
                 if tile.tileType == "hole":
                     finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, '2')
-                if tile.tileType == "Swamp":
+                elif tile.tileType == "Swamp":
                     finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, '3')
-                if tile.tileType == "Checkpoint":
+                elif tile.tileType == "Checkpoint":
                     finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, '4')
-                if tile.tileType == "Start":
+                elif tile.tileType == "Start":
                     finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, '5')
-                if tile.tileType == "blue":
+                elif tile.tileType == "Connector":
+                    finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, 'k')
+                elif tile.tileType == "blue":
                     finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, 'b')
-                if tile.tileType == "purple":
+                elif tile.tileType == "purple":
                     finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, 'p')
+                elif tile.tileType == "yellow":
+                    finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, 'y')
+                elif tile.tileType == "orange":
+                    finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, 'o')
+                elif tile.tileType == "green":
+                    finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, 'g')
+                elif tile.tileType == "red":
+                    finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, 'r')
 
     def printFinalMap():
         for row in finalMap:
@@ -1360,11 +1376,9 @@ while robot.step(timestep) != -1 and not ReceiverCommunicator.checkLoP() and rob
         delay(6000)
     MappingTiles1x.getTile().visited = True
     Strategies.RightHandStrategyStep()
-    MapingFullWalls2x.printMap2x()
 
     if MappingTiles1x.getTile().tileType == "Start":
         break
-print("Hallo Welt")
 MapingFullWalls2x.printMap2x()
 MappingTiles1x.printMap1x()
 finalMapping.convertMap2xToFinalMap()
