@@ -334,8 +334,6 @@ class MotionController:
         while precisionRotation / 2 < remainingAngle < (2 * math.pi) - precisionRotation / 2:
             turnDoneProzent = (1 - remainingAngle / (2 * math.pi))**25
             turnSpeed = 6.28 - 6.03 * (3 * turnDoneProzent**2 - 2 * turnDoneProzent**3)
-            print(math.degrees(remainingAngle))
-            print(math.degrees(remainingAngle % (2*math.pi)))
             if remainingAngle % (2*math.pi) < math.pi:
                 MotionController.turnRight(turnSpeed)
             else:
