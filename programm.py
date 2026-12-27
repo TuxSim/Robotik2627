@@ -328,21 +328,22 @@ class MotionController:
 
     def setDegreeRotation(degree):
         global yaw
+        target = math.radians(degree)
         _, _, yaw = inertialUnit.getRollPitchYaw()
-        rotation = yaw % (2 * math.pi)
-        remainingAngle = (rotation - math.radians(degree)) % (2 * math.pi)
-        while precisionRotation / 2 < remainingAngle < (2 * math.pi) - precisionRotation / 2:
-            turnDoneProzent = (1 - remainingAngle / (2 * math.pi))**25
+        error = (yaw - target + math.pi) % (2 * math.pi) - math.pi
+
+        while abs(error) > precisionRotation / 2:
+            turnDoneProzent = (1 - abs(error) / (2 * math.pi))**25
             turnSpeed = 6.28 - 6.03 * (3 * turnDoneProzent**2 - 2 * turnDoneProzent**3)
-            if remainingAngle % (2*math.pi) < math.pi:
+            if error > 0:
                 MotionController.turnRight(turnSpeed)
             else:
                 MotionController.turnLeft(turnSpeed)
             if robot.step(timestep) == -1:
                 break
             _, _, yaw = inertialUnit.getRollPitchYaw()
-            rotation = yaw % (2 * math.pi)
-            remainingAngle = (rotation - math.radians(degree)) % (2 * math.pi)
+            error = (yaw - target + math.pi) % (2 * math.pi) - math.pi
+
         MotionController.stop()
         MapingFullWalls2x.updateMap()
         if MovementEvaluator.checkWall("front") == 0:
