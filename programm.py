@@ -7,30 +7,41 @@ import struct # Use the struct module in order to pack the message sent to the M
 import cv2
 
 
+debug = True
 
-debug = True 
-timestep = 32            
 max_velocity = 6.28
 drive_speed = max_velocity
 snapToGrid= True
+lopTriggered = False
 roll = 0
 pitch = 0
 yaw = 0
+
 distanceTile=0.12
 precisionMoving=0.005
 precisionRotation= math.radians(0.5)
 
+finalMap = []
+map2x = [  #NEU
+    [-1, -1, -1,],
+    [-1, -1, -1,],
+    [-1, -1, -1,],
+]
+
 robot = Robot()
-receiver = robot.getDevice("receiver") 
+timestep = int(robot.getBasicTimeStep())
+startZeit = robot.getTime()
+
+receiver = robot.getDevice("receiver")
 emitter = robot.getDevice("emitter")
 receiver.enable(timestep)
-wheel1 = robot.getDevice("wheel1 motor") 
-wheel2 = robot.getDevice("wheel2 motor")  
-wheel1.setPosition(float("inf"))       
+wheel1 = robot.getDevice("wheel1 motor")
+wheel2 = robot.getDevice("wheel2 motor")
+wheel1.setPosition(float("inf"))
 wheel2.setPosition(float("inf"))
-rotationsSensorLinks = wheel1.getPositionSensor()  
+rotationsSensorLinks = wheel1.getPositionSensor()
 rotationsSensorRechts = wheel2.getPositionSensor()
-rotationsSensorLinks.enable(timestep)   
+rotationsSensorLinks.enable(timestep)
 rotationsSensorRechts.enable(timestep)
 lidar = robot.getDevice("lidar")
 lidar.enable(timestep)
@@ -41,17 +52,15 @@ colorSensor = robot.getDevice("colour_sensor")
 inertialUnit = robot.getDevice("inertial_unit")
 inertialUnit.enable(timestep)
 gps.enable(timestep)
-colorSensor.enable(timestep) 
+colorSensor.enable(timestep)
 cam_c:Camera = robot.getDevice("camera2")
 cam_r:Camera = robot.getDevice("camera3")
 # cam_l:Camera = robot.getDevice("camera1")
 cam_c.enable(timestep)
 cam_r.enable(timestep)
 # cam_l.enable(timestep)
-startZeit = robot.getTime()
-    
 
-def delayTicks(ticks):  #NEU
+def delayTicks(ticks):
     for i in range (ticks):
         robot.step(timestep)
 
@@ -61,103 +70,171 @@ def delay(time:int):
 		if (robot.getTime() - initTime) * 1000.0 > time:
 			return None
 
-class SensorBase: #NICHT GENUTZT 
-    pass
-
 class UsSensorEvaluator:
-    def __init__(self):
-        self.holeInFront = False
-
-    def updateHole(self):
-        if distanceSensor.getValue()>0.79:
-            self.holeInFront = True
-    
-    def checkHoleInFront(self):
-        if 0.51<distanceSensor.getValue()<0.55:
-            print("us loch")
+    def checkHoleInFront():
+        if 0.55<distanceSensor.getValue()<0.57:
+            print("USHole")
             return True
-        
-        elif distanceSensor.getValue()<0.2:
-                  print("kein Loch")
-                  self.holeInFront = False
+        return False
 
 class ColorSensor:
-    
+
     def readColor():
         image = colorSensor.getImage()
-
         r = colorSensor.imageGetRed(image, 1, 0, 0)
         g = colorSensor.imageGetGreen(image, 1, 0, 0)
         b = colorSensor.imageGetBlue(image, 1, 0, 0)
-        
-        return [r,g,b]
-    
+        return [r, g, b]
+
+    def getTileType():
+        r, g, b = ColorSensor.readColor()
+        if r < 40 and g < 40 and b < 40:
+            print("ColorHole")
+            return "hole"
+        elif r > 140 and (r - b) > 35 and (g - b) > 20 and r >= g:
+            return "Swamp"
+        elif 65 < r < 115 and abs(r - g) < 12 and 8 <= (b - g) < 25:
+            return "Checkpoint"
+        elif b > 200 and r < 130 and g < 130:
+            return "blue"
+        elif r > 110 and b > 160 and g < 130 and (b - g) > 60:
+            return "purple"
+        #elif r > 200 and g > 200 and b < 130:
+        #    return "yellow"
+        #elif g > 180 and r < 130 and b < 130:
+        #    return "green"
+        #elif r > 200 and 100 < g < 190 and b < 110:
+        #    return "orange"
+        #elif r > 180 and g < 110 and b < 110:
+        #    return "red"
+        return "unknown"
+
     def checkHole():
-        image = colorSensor.getImage()
+        if ColorSensor.getTileType()=="hole":
+            return True
+        return False
 
-        r = colorSensor.imageGetRed(image, 1, 0, 0)
-        g = colorSensor.imageGetGreen(image, 1, 0, 0)
-        b = colorSensor.imageGetBlue(image, 1, 0, 0)
-        
-        if ((r<50)and(g<50)and(b<50)):#überpüfe vorne auf Loch mit Colorsensor
-                print ("Loch")
-                
-                return True
+class LidarEvaluator:
 
+    def checkRange(a, b, c, min_ac, max_ac, min_b, max_b, codes):
+        if min_ac < lidar.getLayerRangeImage(0)[a] < max_ac and min_ac < lidar.getLayerRangeImage(0)[c] < max_ac:
+            return codes[0]
+        elif min_ac < lidar.getLayerRangeImage(0)[a] < max_ac:
+            return codes[1]
+        elif min_ac < lidar.getLayerRangeImage(0)[c] < max_ac:
+            return codes[2]
+        elif min_b < lidar.getLayerRangeImage(0)[b] < max_b:
+            return codes[3]
+        return 0
 
-class LidarEvaluator: #NEU
+    def checkWall(a, b, c):
+        return LidarEvaluator.checkRange(a, b, c, 0.0, 0.075, 0.0, 0.072, (1, 2, 3, 7))
+
+    def checkMidWall(a, b, c):
+        return LidarEvaluator.checkRange(a, b, c, 0.075, 0.138, 0.072, 0.132, (10, 11, 12, 13))
+
+    def checkFarWall(a, b, c):
+        if not (0.138 < lidar.getLayerRangeImage(0)[a] < 0.198):
+            return 0
+        if not (0.132 < lidar.getLayerRangeImage(0)[b] < 0.192):
+            return 0
+        if not (0.138 < lidar.getLayerRangeImage(0)[c] < 0.198):
+            return 0
+        if max(lidar.getLayerRangeImage(0)[a], lidar.getLayerRangeImage(0)[b], lidar.getLayerRangeImage(0)[c]) - min(lidar.getLayerRangeImage(0)[a], lidar.getLayerRangeImage(0)[b], lidar.getLayerRangeImage(0)[c]) > 0.02:
+            return 0
+        return 14
+
     def checkFrontWall():
-        return lidar.getLayerRangeImage(0)[128] < 0.15
+        return LidarEvaluator.checkWall(108, 128, 148)
 
     def checkRightWall():
-        return lidar.getLayerRangeImage(0)[256] < 0.15
+        return LidarEvaluator.checkWall(236, 256, 276)
 
     def checkBackWall():
-        return lidar.getLayerRangeImage(0)[384] < 0.15
+        return LidarEvaluator.checkWall(364, 384, 404)
 
     def checkLeftWall():
-        return lidar.getLayerRangeImage(0)[0] < 0.15
+        return LidarEvaluator.checkWall(492, 0, 20)
+
+    def checkMidFrontWall():
+        return LidarEvaluator.checkMidWall(108, 128, 148)
+
+    def checkMidRightWall():
+        return LidarEvaluator.checkMidWall(236, 256, 276)
+
+    def checkMidBackWall():
+        return LidarEvaluator.checkMidWall(364, 384, 404)
+
+    def checkMidLeftWall():
+        return LidarEvaluator.checkMidWall(492, 0, 20)
+
+    def checkFarFrontWall():
+        return LidarEvaluator.checkFarWall(108, 128, 148)
+
+    def checkFarRightWall():
+        return LidarEvaluator.checkFarWall(236, 256, 276)
+
+    def checkFarBackWall():
+        return LidarEvaluator.checkFarWall(364, 384, 404)
+
+    def checkFarLeftWall():
+        return LidarEvaluator.checkFarWall(492, 0, 20)
+
+    def checkRoundedCorner(corner):
+        center = {"front_right": 192, "back_right": 320, "back_left": 448, "front_left": 64}[corner]
+        center_d, edge_l, edge_r = [], [], []
+
+        for off in range(-22, 23):
+            d = lidar.getLayerRangeImage(0)[(center + off) % 512]
+
+            if 0.015 < d < 0.14:
+                if abs(off) <= 4:
+                    center_d.append(d)
+                elif -22 <= off <= -14:
+                    edge_l.append(d)
+                elif 14 <= off <= 22:
+                    edge_r.append(d)
+
+        if min(len(center_d), len(edge_l), len(edge_r)) < 3:
+            return 0
+
+        avg_center = sum(center_d) / len(center_d)
+        avg_l = sum(edge_l) / len(edge_l)
+        avg_r = sum(edge_r) / len(edge_r)
+        avg_edge = (avg_l + avg_r) / 2
+
+        if avg_center < 0.072 and avg_center < avg_edge * 0.95 and abs(avg_l - avg_r) / avg_edge < 0.25:
+            return 2
+        return 0
 
 
 class EmitterCommunicator:
+
     def signalEoP():
-        emitter.send(bytes('E', "utf-8")) # Send the letter 'E' to signify exit
-    
+        MotionController.stop()
+        robot.step(timestep)
+        emitter.send(struct.pack("c", b"E"))
+        robot.step(timestep)
+
     def signalLoP():
-        message = struct.pack('c', 'L'.encode()) # message = 'L' to activate lack of progress
-        emitter.send(message) # Send message
-        
+        emitter.send(struct.pack("c", b"L"))
+
     def requestGameInformation():
-        message = struct.pack('c', 'G'.encode()) # message = 'G' for game information
-        emitter.send(message) # send message
-        
+        emitter.send(struct.pack("c", b"G"))
+
     def sendMap():
-        ## Get shape
-        s = worldMap.mapArray.shape
-        ## Get shape as bytes
-        s_bytes = struct.pack('2i',*s)
+        MotionController.stop()
+        robot.step(timestep)
+        final_np = np.array(finalMap, dtype=str)
+        s_bytes = struct.pack("2i", *final_np.shape)
+        flatMap = ",".join(final_np.flatten())
+        emitter.send(s_bytes + flatMap.encode("utf-8"))
+        robot.step(timestep)
+        emitter.send(struct.pack("c", b"M"))
+        robot.step(timestep)
+        EmitterCommunicator.signalEoP()
 
-        ## Flattening the matrix and join with ','
-        flatMap = ','.join(worldMap.mapArray.flatten())
-        ## Encode
-        sub_bytes = flatMap.encode('utf-8')
-
-        ## Add togeather, shape + map
-        a_bytes = s_bytes + sub_bytes
-
-        ## Send map data
-        emitter.send(a_bytes)
-
-        #STEP3 Send map evaluate request
-        map_evaluate_request = struct.pack('c', b'M')
-        emitter.send(map_evaluate_request)
-
-        #STEP4 Send an Exit message to get Map Bonus
-        ## Exit message
-        exit_mes = struct.pack('c', b'E')
-        emitter.send(exit_mes)
-        
-    def sendPos(victimType:str):
+    def sendPos(victimType: str):
         if victimType.isspace():
             print("Fehler: Kein VictimType angegeben, abbrechen")
             return
@@ -166,25 +243,27 @@ class EmitterCommunicator:
         emitter.send(struct.pack("i i c", int(gps.getValues()[0] * 100), int(gps.getValues()[2] * 100), bytes(victimType, "utf-8")))
         delay(1500)
 
-
 class ReceiverCommunicator:
-    def checkInput()->bool:
-        if receiver.getQueueLength() > 0: # If receiver queue is not empty
-            print(f'Receiverqueue{receiver.getQueueLength()}')
-            return True    
-    def checkLoP()->bool:   # FEHLER: Wenn ein Paket da ist, aber nicht 'L' ist, gibt die Funktion None zurück
-                            # und ruft nextPacket() nicht auf. Dadurch bleibt das Paket im Puffer liegen.
-                            # Vorschlag: nextPacket() immer aufrufen und explizit True/False zurückgeben.
-        
-        if ReceiverCommunicator.checkInput():
-            receivedData = receiver.getBytes()
-            tup = struct.unpack('c', receivedData) # Parse data into character
-            if tup[0].decode("utf-8") == 'L': # 'L' means lack of progress occurred
-                print("Detected Lack of Progress!")
-                receiver.nextPacket() # Discard the current data packet
-                return True
-        else: return False 
 
+    def checkInput() -> bool:
+        if receiver.getQueueLength() > 0:
+            print(f'Receiverqueue{receiver.getQueueLength()}')
+            return True
+        return False
+
+    def checkLoP() -> bool:
+        global lopTriggered
+        if lopTriggered==True:
+            return True
+        while ReceiverCommunicator.checkInput():
+            receivedData = receiver.getBytes()
+            if len(receivedData) == 1 and struct.unpack('c', receivedData)[0].decode("utf-8") == 'L':
+                print("Detected Lack of Progress!")
+                receiver.nextPacket()
+                lopTriggered = True
+                return True
+            receiver.nextPacket()
+        return False
 
     def checkGameInformation(): # FEHLER: Wenn ein Paket da ist, aber nicht 'G' ist, gibt die Funktion None zurück.
                                 # Im 'G'-Fall fehlt return True. Außerdem wird nextPacket() nur im 'G'-Fall aufgerufen,
@@ -196,265 +275,130 @@ class ReceiverCommunicator:
             if tup[0].decode("utf-8") == 'G':
                 print(f'Game Score: {tup[1]}  Remaining time: {tup[2]}')
                 receiver.nextPacket() # Discard the current data packet
+        pass
 
-class BaseStrategy: #NICHT GENUTZT
-    pass
-
-class MapStrategy(BaseStrategy): #NICHT GENUTZT
-    pass
-
-class GPSEvaluator:
-    def __init__(self):
-        self.newPoint = [gps.getValues()[0], gps.getValues()[2]]
-        self.lastPoint = [gps.getValues()[0], gps.getValues()[2]]
-    
-    def updateValues(self):
-        self.lastPoint = self.newPoint
-        self.newPoint = [round(gps.getValues()[0], 3), round(gps.getValues()[2],3)]
-
-    def stuck(self):
-        self.updateValues()
-        if self.lastPoint == self.newPoint:
-            return True
-
-
-class MapManager: #NICHT GENUTZT
-    pass
-
-class MappingBase:
-    
-    def __init__(self):
-        
-        self.gpsX = gps.getValues()[0]
-        self.gpsZ = gps.getValues()[2]
-        
-        self.tile = [0],[0]
-        
-        self.largestX = 0
-        self.largestZ = 0
-        
-        self.smallestX = 0
-        self.smallestZ = 0
-
-        self.resetted = False
-    
-        
-            
-    def calculateToStartingTile(self, coordinateX, coordinateZ):
-            return [int(round(coordinateX/12,2)*100),
-                    int(round(coordinateZ/12,2)*100)]
-    
-    def calculateToTile(self, coordinateX, coordinateZ):
-        return [int(round(coordinateX/12,2)*100 - self.startingtile[0] - self.smallestX),
-        int(round(coordinateZ/12,2)*100 - self.startingtile[1] - self.smallestZ)]
-        
-    def calculateArea(self):
-        self.areaSize = (self.largestX+1)*(self.largestZ+1)
-        print(f'area: {self.areaSize}')
-        
-        
-    
-    
-    
-    def updateMapArray(self):
-        print(f'Feld:{self.tile}')
-        self.mapArray[self.tile[0], self.tile[1]] = 1
-        print(f'MapArray: {self.mapArray}')
-        
-        
-    def padMapArray(self, width):
-        print(f'width= {width}')
-        self.mapArray = np.pad(self.mapArray, pad_width = ((0, width[1][1]), (0, width[0][1])), mode='constant', constant_values=0)
-        print(f'mapArray{self.mapArray}')
-       
-    
-    
-        
-        
-    
-
-class WorldMapping(MappingBase):
-    def __init__(self):
-        super().__init__()
-        
-        self.mapArray = np.array([['1', '1', '1', '1'], 
-                                  ['1', '5', '0', '5'], 
-                                  ['1', '0', '0', '0'],
-                                  ['1', '5', '0', '5']], dtype=str)
-        
-        self.largestX = 0
-        self.largestZ = 0
-        
-
-        
-        self.xTiles = 1
-        self.zTiles = 1
-        
-        self.gpsX = gps.getValues()[0]
-        self.gpsZ = gps.getValues()[2]
-        self.ninth = [1],[1]
-        self.startingtile = self.calculateToNinthStartingTile(self.gpsX, self.gpsZ)
-        self.smallestX = self.startingtile[0]
-        self.smallestZ = self.startingtile[1]
-        print(f'startfingtile= {self.startingtile}')
-        
-
-        self.resetted = False
-        
-    def calculateToNinthTile(self, coordinateX, coordinateZ):
-        tempX= int(round((coordinateX/12)*3,2)*100 - self.smallestX)
-        tempZ= int(round((coordinateZ/12)*3,2)*100 - self.smallestZ)
-        print(f'ohne start: {(coordinateX/12)*3*100},ergebnis: {tempX + int((tempX+1)/3)},start: {self.startingtile[0]}, tempX: {tempX}, kleinstes: {self.smallestX}, teile: {(tempX+1)/3}')
-        print(f'tempZ: {tempZ}, kleinstes: {self.smallestZ}, teile: {(tempZ+1)/3}')
-        return [tempX + int((tempX+1)/3+2/3), tempZ + int((tempZ+1)/3+2/3)]
-    
-    def calculateToNinthStartingTile(self, coordinateX, coordinateZ):
-        return [int(round((coordinateX/12)*3,2)*100),
-        int(round((coordinateZ/12)*3,2)*100)] #muss zu niedrigstes Feld geändert werden!
-    
-    def updateGpsValues(self):
-        self.gpsX = gps.getValues()[0]
-        self.gpsZ = gps.getValues()[2]
-        self.ninth = self.calculateToNinthTile(self.gpsX, self.gpsZ)
-
-        
-    def updateArraySize(self):
-        difference:list = [[0, 0],[0, 0]]
-        if self.ninth[0] > self.largestX:
-            difference[0][1] = int(self.ninth[0]-self.largestX)
-            self.largestX = self.ninth[0]
-            
-        elif self.ninth[0] < self.smallestX:
-            difference[0][0] = int(abs(self.ninth[0]-self.smallestX))
-            self.smallestX = self.ninth[0]
-         
-           
-        if self.ninth[1] > self.largestZ:
-            difference[1][1] = int(self.ninth[1]-self.largestZ)
-            self.largestZ = self.ninth[1]
-            
-        elif self.ninth[1] < self.smallestZ:
-            difference[1][0] = int(abs(self.ninth[1]-self.smallestZ))
-            self.smallestZ = self.ninth[1]
-        
-
-        if sum(difference[0]) + sum(difference[1])>0:  
-            print("distanzen:" + str([self.smallestX, self.largestX, self.smallestZ, self.largestZ]))
-            self.padMapArray(difference)    
-
-        self.xTiles = (self.largestX+1)/3 + (self.smallestX+1)/3 +1
-        self.zTiles = (self.largestZ+1)/3 + (self.smallestX+1)/3 +1
-        
-    
-    def calculateNinthTileToTile(self, xTile:int, zTile:int):
-        return [int(xTile/4), int(zTile/4)]
-        
-    def calculateTileToCenterOfNinthTile(self, xTile:int, zTile:int):
-        return [int(xTile*4+3), int(zTile*4+3)]
-
-class MotionController: 
-
-    def moveStep(): #NEU geht von perfekten feldern bewegungen aus 
+class MotionController:
+    def moveStep():
         global yaw
         x = gps.getValues()[0]
         z = gps.getValues()[2]
         _, _, yaw = inertialUnit.getRollPitchYaw()
         rotation = (round(math.degrees(yaw) / 90) * 90) % 360
+        tileX, tileZ = MotionController.getTile(x, z)
         if rotation == 0:
-            goalX = round(x / distanceTile) * distanceTile
-            goalZ = round(z / distanceTile) * distanceTile - distanceTile
+            goalX, goalZ = tileX, tileZ - distanceTile
         elif rotation == 90:
-            goalX = round(x / distanceTile) * distanceTile - distanceTile
-            goalZ = round(z / distanceTile) * distanceTile
+            goalX, goalZ = tileX - distanceTile, tileZ
         elif rotation == 180:
-            goalX = round(x / distanceTile) * distanceTile
-            goalZ = round(z / distanceTile) * distanceTile + distanceTile
-        elif rotation == 270:
-            goalX = round(x / distanceTile) * distanceTile + distanceTile
-            goalZ = round(z / distanceTile) * distanceTile
-
-        startX = x
-        startZ = z
-
-        distanceLeft = math.sqrt(abs(goalX - x) + abs(goalZ - z))
-
+            goalX, goalZ = tileX, tileZ + distanceTile
+        else:
+            goalX, goalZ = tileX + distanceTile, tileZ
+        startX, startZ = x, z
+        distanceLeft = math.sqrt((goalX - x)**2 + (goalZ - z)**2)
         while distanceLeft > precisionMoving:
+            if ReceiverCommunicator.checkLoP():
+                break
             x = gps.getValues()[0]
             z = gps.getValues()[2]
-
-            if ((x - startX) * (goalX - startX) + (z - startZ) * (goalZ - startZ) >= (goalX - startX) ** 2 + (goalZ - startZ) ** 2):
+            if ((x - startX) * (goalX - startX) + (z - startZ) * (goalZ - startZ) >= (goalX - startX)**2 + (goalZ - startZ)**2):
                 break
-
-            distanceLeft = math.sqrt(abs(goalX - x)+ abs(goalZ - z))
-            moveDoneProzent = (1 - distanceLeft / distanceTile)**10
+            distanceLeft = math.sqrt((goalX - x)**2 + (goalZ - z)**2)
+            moveDoneProzent = (1 - distanceLeft / distanceTile)**25
             moveSpeed = min(6.28, 6.28 - 6.03 * (3 * moveDoneProzent**2 - 2 * moveDoneProzent**3))
             MotionController.forward(moveSpeed)
             if robot.step(timestep) == -1:
                 break
         MotionController.stop()
+        MapingFullWalls2x.updateMap()
+        if MovementEvaluator.checkWall("front") == 0:
+            MovementEvaluator.updateFrontTile()
+
+    def getTile(x, z):
+        tileX = originPosX + round((x - originPosX) / distanceTile) * distanceTile
+        tileZ = originPosZ + round((z - originPosZ) / distanceTile) * distanceTile
+        return [tileX, tileZ]
+
+    def get2xMapCoordinates(x, z):
+        return [round((x - originPosX) / distanceTile) * 2 + 1,
+                round((z - originPosZ) / distanceTile) * 2 + 1]
+
+    def get1xMapCoordinates(x, z):
+        return [round((x - originPosX) / distanceTile),
+                round((z - originPosZ) / distanceTile)]
 
     def setDegreeRotation(degree):
         global yaw
         _, _, yaw = inertialUnit.getRollPitchYaw()
         rotation = yaw % (2 * math.pi)
-        remainingAngle = (rotation - math.radians(degree)) % (2*math.pi)
-        while precisionRotation / 2 < remainingAngle  < (2 * math.pi) - precisionRotation / 2:
-            turnDoneProzent= (1-remainingAngle/(2*math.pi))**10
+        remainingAngle = (rotation - math.radians(degree)) % (2 * math.pi)
+        while precisionRotation / 2 < remainingAngle < (2 * math.pi) - precisionRotation / 2:
+            turnDoneProzent = (1 - remainingAngle / (2 * math.pi))**25
             turnSpeed = 6.28 - 6.03 * (3 * turnDoneProzent**2 - 2 * turnDoneProzent**3)
             MotionController.turnRight(turnSpeed)
             if robot.step(timestep) == -1:
                 break
             _, _, yaw = inertialUnit.getRollPitchYaw()
-            rotation = yaw % (2 * math.pi)  
-            remainingAngle = (rotation - math.radians(degree)) % (2*math.pi)
+            rotation = yaw % (2 * math.pi)
+            remainingAngle = (rotation - math.radians(degree)) % (2 * math.pi)
         MotionController.stop()
+        MapingFullWalls2x.updateMap()
+        if MovementEvaluator.checkWall("front") == 0:
+            MovementEvaluator.updateFrontTile()
 
-    
     def forward(speed=drive_speed):
-        wheel1.setVelocity(speed)
-        wheel2.setVelocity(speed)
-    
+        wheel1.setVelocity(speed); wheel2.setVelocity(speed)
+
     def backward(speed=drive_speed):
-        wheel1.setVelocity(-speed)
-        wheel2.setVelocity(-speed)
+        wheel1.setVelocity(-speed); wheel2.setVelocity(-speed)
 
     def turnRight(speed=drive_speed):
-        wheel1.setVelocity(-speed)
-        wheel2.setVelocity(speed)
-
+        wheel1.setVelocity(-speed); wheel2.setVelocity(speed)
 
     def turnLeft(speed=drive_speed):
-        wheel1.setVelocity(speed)
-        wheel2.setVelocity(-speed)
+        wheel1.setVelocity(speed); wheel2.setVelocity(-speed)
 
     def stop():
-        wheel1.setVelocity(0)
-        wheel2.setVelocity(0)
+        wheel1.setVelocity(0); wheel2.setVelocity(0)
 
-
-    def ninetyDegreeRotation(direction): #geht von perfekten 90° winkeln aus
+    def ninetyDegreeRotation(direction):
         global yaw
         _, _, yaw = inertialUnit.getRollPitchYaw()
-        print(f'start rotation {math.degrees(yaw)}')
-        if snapToGrid==True:
-            startRotation = round(math.degrees(yaw) / 90) * 90
-            print(f'start rotation (gerundet) {startRotation}')
-        else:
-            startRotation = math.degrees(yaw)
-        if (direction=="right"):
-            MotionController.setDegreeRotation(startRotation-90)
-        elif (direction=="left"):
-            MotionController.setDegreeRotation(startRotation+90)
-        else:
-            print("+++++++++++++++++++++++++++++++++++++++")
-            print("FEHLER-FALSCHER-PARAMETER-DREHE-METHODE")
-            print("+++++++++++++++++++++++++++++++++++++++")
-        _, _, yaw = inertialUnit.getRollPitchYaw()
-        print(f'ende rotation {math.degrees(yaw)}')
+        startRotation = round(math.degrees(yaw) / 90) * 90 if snapToGrid else math.degrees(yaw)
+        if direction == "right":
+            MotionController.setDegreeRotation(startRotation - 90)
+        elif direction == "left":
+            MotionController.setDegreeRotation(startRotation + 90)
 
-             
+
+class MovementEvaluator:
+
+    def checkWall(direction):
+        return MapingFullWalls2x.checkWall(direction)
+
+    def updateFrontTile():
+        tileType = ColorSensor.getTileType()
+        if ColorSensor.checkHole() or UsSensorEvaluator.checkHoleInFront():
+            MappingTiles1x.updateFrontTile("hole")
+        elif tileType == "Swamp":
+            MappingTiles1x.updateFrontTile("Swamp")
+        elif tileType == "Checkpoint":
+            MappingTiles1x.updateFrontTile("Checkpoint")
+        #Transition tiles
+        elif tileType == "blue":
+            MappingTiles1x.updateFrontTile("blue")
+        elif tileType == "purple":
+            MappingTiles1x.updateFrontTile("purple")
+        elif tileType == "yellow":
+            MappingTiles1x.updateFrontTile("yellow")
+        elif tileType == "green":
+            MappingTiles1x.updateFrontTile("green")
+        elif tileType == "orange":
+            MappingTiles1x.updateFrontTile("orange")
+        elif tileType == "red":
+            MappingTiles1x.updateFrontTile("red")
+
 class CamEvaluator:
-    
+
     def check(self) -> str:
         bild:list = []
         # img_l:np.ndarray = np.frombuffer(cam_l.getImage(), np.uint8).reshape((cam_l.getHeight(), cam_l.getWidth(), 4))
@@ -462,7 +406,7 @@ class CamEvaluator:
         img_r:np.ndarray = np.frombuffer(cam_r.getImage(), np.uint8).reshape((cam_r.getHeight(), cam_r.getWidth(), 4))
 
         bildL:list[int] = []
-        bildC:list[int] = []        
+        bildC:list[int] = []
         bildR:list[int] = []
 
         #print( "Links:" + str(erkennen.ecke()[1]))
@@ -477,7 +421,7 @@ class CamEvaluator:
         if LidarEvaluator.checkRightWall():             #usHalbVorneRechts_1.getValue() < 0.7 and usVorneRechts_0.getValue() < 0.2:
             if debug: print("Überprüfe Rechts")
             bildR:list[int] = self.checkImg(img_r)
-        
+
         waende:list = [2,2,2]#erkennen.ecke()  # [rechts, links, vorne]
         print(f'Bildlängen: C:{len(bildC)}, L:{len(bildL)}, R:{len(bildR)}')
         if len(bildC) > 5 and waende[2] == 2 :       # != 9
@@ -486,84 +430,71 @@ class CamEvaluator:
             bild = ["l", str(bildL[0]), str(bildL[1]), str(bildL[2]), str(bildL[3]), str(bildL[4]), str(bildL[5])]
         if len(bildR) > 5 and waende[0] == 2 :
             bild = ["r", str(bildR[0]), str(bildR[1]), str(bildR[2]), str(bildR[3]), str(bildR[4]), str(bildR[5])]
-        
+
         if len(bild) > 0:
             print("Bild auf Kamera " + str(bild[0]) + ": " + str(bild))
-            
+
             self.scanImageOld(bild[0])  # ,bild
             return True
         return ""
 
-    
+
     def getImage(cam) -> np.ndarray:
         return np.frombuffer( cam.getImage() , np.uint8).reshape(cam.getHeight(), cam.getWidth(), 4)
-    
-    
+
+
     def countColour(img) -> list:
         '''
         Counts pixels of specific power
         Returns:
         list of pixels: red, orange, black, white
         '''
-        lower_red = np.array([ 60,  0, 185,   0], dtype = "uint8") 
+        lower_red = np.array([ 60,  0, 185,   0], dtype = "uint8")
         upper_red = np.array([100, 20, 240, 255], dtype = "uint8")
         mask_red:cv2.Mat = cv2.inRange(img, lower_red, upper_red)
         count_red = cv2.countNonZero(mask_red)
-        
-        lower_orange = np.array([0, 170, 185,   0], dtype = "uint8") 
-        upper_orange = np.array([20, 220, 240, 255], dtype = "uint8") 
+
+        lower_orange = np.array([0, 170, 185,   0], dtype = "uint8")
+        upper_orange = np.array([20, 220, 240, 255], dtype = "uint8")
         mask_orange:cv2.Mat = cv2.inRange(img, lower_orange, upper_orange)
         count_orange = cv2.countNonZero(mask_orange)
-        
-        lower_black = np.array([ 0,  0,  0,   0], dtype = "uint8") 
+
+        lower_black = np.array([ 0,  0,  0,   0], dtype = "uint8")
         upper_black = np.array([20, 20, 20, 255], dtype = "uint8")
         mask_black:cv2.Mat = cv2.inRange(img, lower_black, upper_black)
         count_black = cv2.countNonZero(mask_black)
-        
-        lower_white = np.array([200, 200, 200, 0  ], dtype = "uint8") 
+
+        lower_white = np.array([200, 200, 200, 0  ], dtype = "uint8")
         upper_white = np.array([255, 255, 255, 255], dtype = "uint8")
         mask_white:cv2.Mat = cv2.inRange(img, lower_white, upper_white)
         count_white = cv2.countNonZero(mask_white)
-        
+
         return[count_red, count_orange, count_black, count_white]
-    
+
     def checkImg(self, img:np.ndarray) -> list:
         "@return Liste mit den Werten [x, y, w, h, area, ratio] des gefundenen Zeichens"
         or_img:np.ndarray = img.copy()      # Originalbild sichern
         o2_img:np.ndarray = img.copy()      # Originalbild sichern
         img:cv2.Mat = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) # Grayscale image
-        #if saveImages:
-            #cv2.imwrite(imagePath + "grayscale.png", img)
-        #    pass
         img, thresh = cv2.threshold(img, 120, 255, cv2.THRESH_BINARY_INV) # Inverse threshold image (0-80 -> white; 80-255 -> black)
         contours, hierarchy = cv2.findContours(thresh, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE) # Find all shapes within thresholded image
-        #if debug:                     #120 -255                      #cv2.CHAIN_APPROX_NONE  #SIMPLE
-            #pass
-            #print(len(contours)) #gibt wieder wie oft wir auf ein Bild prüfen  
-        #if saveImages:
-        #   cam_r.saveImage(imagePath + ".png", 100)
-        #  cv2.drawContours(or_img, contours, -1, (0, 255, 0), 3)  # Erst einzeichnen und dann als Bild speichern (Vergleichsbild zu Image.png)
-            #cv2.imwrite(imagePath + "_contours.png", or_img)
-            
+
         for cnt in contours:
             x, y, w, h = cv2.boundingRect(cnt)   # Find width and height of contour
             contArea = cv2.contourArea(cnt)   # Area covered by the shape
             ratio = w / h    # Calculate width to height ratio of contour
-            
-            # Wenn Kamera auf Bild zeigt: contArea > 400 and contArea < 900 and ratio > 0.5 and ratio < 1.5
-            #if contArea > 200 and contArea < 900 and ratio > 0.5 and ratio < 1.5 and (x != 0 and y != 0 and x+w != 64 and y+h != 40):
-            if ((contArea > 90 and contArea < 900 and ratio > 0.5 and ratio < 1.5) or ( contArea > 35 and ratio > 0.95 and ratio < 1.05)) : #sand (x != 0 and y != 0 and x+w != 64):  # y+h != 40)
+
+            if ((contArea > 90 and contArea < 900 and ratio > 0.5 and ratio < 1.5) or ( contArea > 35 and ratio > 0.95 and ratio < 1.05)) :
                 if debug:
                     print("Bild x;y: " + str(x) + ";" + str(y) + "  w;h: " + str(w) + ";" + str(h))
                     print("Flaeche: " + str(contArea))
                     print("w/h Verhaeltnis: " + str(ratio))
                     pass
-                    
+
                 colours:list = CamEvaluator.countColour(o2_img)
                 print("Farben auf Kamera: " + str(colours))
                 if colours == [0,0,0,0]: return ""
-                
-                #timeNew = com.timeLeft
+
                 return [x, y, w, h, contArea, ratio]
             else:
                 if debug:
@@ -574,29 +505,25 @@ class CamEvaluator:
                     print("w/h Verhaeltnis: " + str(ratio))
                     print("Nichts2")
         return []
-    
+
     def scanImageOld(self, img_side:str):
         print("Bild auf Seite: " + str(img_side))
         MotionController.stop()
         delay(30)
-        
-        if img_side == "c": 
+
+        if img_side == "c":
             colours:list = CamEvaluator.countColour(CamEvaluator.getImage(cam_c))
             img_c = CamEvaluator.getImage(cam_c)
-            #print("Farben auf Kamera 'C': " + str(colours))
-        
+
             robot.step(timestep)
             delay(1000)
-            if(not self.scanSide(img_c, "c")):         # Wenn nicht 1px weiß in der Mitte
-                #das Bewegen raus und schauen,dass das mithilfe der Lidarwerten vergleichen
-                if self.scanWhite(self.crop_pos(img_c, 6, 20)):      # Weiß links mitte
-                    #bewegen.drehe_links()
+            if(not self.scanSide(img_c, "c")):
+                if self.scanWhite(self.crop_pos(img_c, 6, 20)):
                     j = 0
                     while robot.step(timestep) == 0 and not self.scanSide(img_c, "c") and j < 41:
                         img_c = CamEvaluator.getImage(cam_c)
                         j += 1
-                elif self.scanWhite(self.crop_pos(img_c, 60, 20)):    # Weiß rechts mitte
-                    #bewegen.drehe_rechts()
+                elif self.scanWhite(self.crop_pos(img_c, 60, 20)):
                     j = 0
                     while robot.step(timestep) == 0 and not self.scanSide(img_c, "c") and j < 41:
                         img_c = CamEvaluator.getImage(cam_c)
@@ -605,36 +532,27 @@ class CamEvaluator:
             MotionController.stop()
             robot.step(timestep)
             delay(2000)
-        
+
             sign:str = self.getsign(colours)
             if (sign != ""):
               pass
-              #com.send(sign)
 
             MotionController.forward()
             delay(500)
 
-        if img_side == "r": 
-            #bewegen.abstand()
-            #print("drehe")
-            #print("L: vl:" + str(round(rangeImage[1088],3)) + "hl:" + str(round(rangeImage[1472],3)) + "vr" + str(round(rangeImage[1216],3)) + "vl" + str(round(rangeImage[1344],3)))
-            
+        if img_side == "r":
             colours:list = CamEvaluator.countColour(CamEvaluator.getImage(cam_r))
             img_r = CamEvaluator.getImage(cam_r)
-            #print("Farben auf Kamera 'R': " + str(colours))
-        
+
             robot.step(timestep)
             delay(1000)
-            if(not self.scanSide(img_r, "r")):         # Wenn nicht 1px weiß in der Mitte
-                # das Bewegen raus und schauen, dass das mithilfe der Lidarwerte vergleicht
-                if self.scanWhite(self.crop_pos(img_r, 6, 20)):      # Weiß links mitte
-                    #bewegen.drehe_links()
+            if(not self.scanSide(img_r, "r")):
+                if self.scanWhite(self.crop_pos(img_r, 6, 20)):
                     j = 0
                     while robot.step(timestep) == 0 and not self.scanSide(img_r, "r") and j < 41:
                         img_c = CamEvaluator.getImage(cam_r)
                         j += 1
-                elif self.scanWhite(self.crop_pos(img_r, 60, 20)):    # Weiß rechts mitte
-                    #bewegen.drehe_rechts()
+                elif self.scanWhite(self.crop_pos(img_r, 60, 20)):
                     j = 0
                     while robot.step(timestep) == 0 and not self.scanSide(img_r, "r") and j < 41:
                         img_r = CamEvaluator.getImage(cam_r)
@@ -643,106 +561,59 @@ class CamEvaluator:
             MotionController.stop()
             robot.step(timestep)
             delay(2000)
-        
+
             sign:str = self.getsign(colours)
             if (sign != ""):
               pass
-              #com.send(sign)
-            
+
             MotionController.forward()
             delay(500)
 
-        if img_side == "l": 
-            #bewegen.abstand()
-            #print("drehe")
-            #print("L: vl:" + str(round(rangeImage[1088],3)) + "hl:" + str(round(rangeImage[1472],3)) + "vr" + str(round(rangeImage[1216],3)) + "vl" + str(round(rangeImage[1344],3)))
-            # colours:list = CamEvaluator.countColour(CamEvaluator.getImage(cam_l))
-            # img_l = CamEvaluator.getImage(cam_l)
-            #print("Farben auf Kamera 'C': " + str(colours))
-        
+        if img_side == "l":
             robot.step(timestep)
             delay(1000)
-         #   if(not self.scanSide(img_l, "l")):         # Wenn nicht 1px weiß in der Mitte
-                # das Bewegen raus und schauen, dass das mithilfe der Lidarwerte vergleicht
-             #   if self.scanWhite(self.crop_pos(img_l, 6, 20)):      # Weiß links mitte
-                    #bewegen.drehe_links()
-              #      j = 0
-               # +     while robot.step(timestep) == 0 and not self.scanSide(img_l, "l") and j < 41:
-                        # img_c = CamEvaluator.getImage(cam_l)
-                #        j += 1
-                # elif self.scanWhite(self.crop_pos(img_l, 60, 20)):    # Weiß rechts mitte
-                    #bewegen.drehe_rechts()
-                   # j = 0
-                    # while robot.step(timestep) == 0 and not self.scanSide(img_l, "l") and j < 41:
-                        # img_l = CamEvaluator.getImage(cam_l)
-                    #    j += 1
-
             MotionController.stop()
             robot.step(timestep)
             delay(2000)
-        
             sign:str = self.getsign(colours)
             if (sign != ""):
               pass
-              #com.send(sign)
-            
+
             MotionController.forward()
             delay(500)
 
     def getsign(self, colours:list) -> str:
-        
-        """
-        teil_a:(teil | None) = karte.getTeil(int(bewegen.kästchen_x_Richtung()), int(bewegen.kästchen_z_Richtung()))
-        if (teil_a == None): 
-            print("Koordinate unbekannt!!!")
-        else:
-            if teil_a.victims != "":     
-                return ""
-        """
-
-        #rangeImage = lidar.getRangeImage(); # Step 4: Retrieve the range image  #FEHLER alle 3 laufen durch, deswegen wird abst immer als rechtester cam wert gesetzt
-        if cam_c: #and round(rangeImage[1152] ,3) < 0.5: 
+        if cam_c:
             img_c = CamEvaluator.getImage(cam_c)
-            abst = self.abstand_c(img_c) 
-        # if cam_l : #and round(rangeImage[1024] ,3) < 0.5: 
-        #     img_l = CamEvaluator.getImage(cam_l)
-        #    abst = self.abstand_l(img_l)
-        if cam_r: # and round(rangeImage[1280] ,3) < 0.5:
+            abst = self.abstand_c(img_c)
+        if cam_r:
             img_r = CamEvaluator.getImage(cam_r)
             abst = self.abstand_r(img_r)
 
         if debug:
-            print("abst") 
+            print("abst")
             print(abst)
-        
+
         if (abst[0] + abst[1]) > 32:
             return ""
 
-        #colours:list = CamEvaluator.countColour(img_c)
-        
-        count_red = colours[0] 
+        count_red = colours[0]
         count_orange = colours[1]
         count_black = colours[2]
         count_white = colours[3]
 
-        if debug or True:  # Testweise immer ausgeben
+        if debug or True:
             print("Red:    " + str(count_red))
             print("Orange: " + str(count_orange))
             print("Black:  " + str(count_black))
             print("White:  " + str(count_white))
             pass
-        
-        if (count_black == 0 and count_white == 0 and count_red == 0 and count_orange == 0):
-            return ""   # Keine Pixel erkannt. Wahrscheinlich von Wand weggedreht
 
-            ## TODO TODO TODO
-            ##      Hier noch die anderen Kameras auf Farbe testen
-            ## TODO TODO TODO
-        
-        # Wenn nicht Rechteck an Farbe erkennen
+        if (count_black == 0 and count_white == 0 and count_red == 0 and count_orange == 0):
+            return ""
+
         if debug: print("F, P, C, O")
-        #if saveImages: cam_c.saveImage(imagePath + "_red.png", 1)
-    
+
         if (int(count_orange) > 5):
             EmitterCommunicator.sendPos("O")
         elif (int(count_red) > 5):
@@ -752,7 +623,7 @@ class CamEvaluator:
         elif (230 < int(count_black) < 280) and (530 < int(count_white) < 600):
             EmitterCommunicator.sendPos("H")
         elif ( 700 < int(count_white) < 1200) and (240 < int(count_black) < 550):
-            EmitterCommunicator.sendPos("U") 
+            EmitterCommunicator.sendPos("U")
         elif (460 < int(count_black) < 500) and (1100 < int(count_white) < 1200):
             EmitterCommunicator.sendPos("U")
         elif (880 < int(count_white)) and (370 < int(count_black) < 480):
@@ -761,72 +632,58 @@ class CamEvaluator:
             EmitterCommunicator.sendPos("S")
         elif (int(count_black) >= int(count_white)) and count_white > 10 and count_black > 20:
             EmitterCommunicator.sendPos("C")
-      #  elif (int(count_black) < 100) and (int(count_white < 350)) :
-       #     EmitterCommunicator.sendPos("P") 
-        elif (int(count_orange == 0)) and (int(count_red == 0)) and (int(count_black < 10)) and (60 < int(count_white) < 300) : 
+        elif (int(count_orange == 0)) and (int(count_red == 0)) and (int(count_black < 10)) and (60 < int(count_white) < 300) :
             EmitterCommunicator.sendPos("P")
-        else: 
+        else:
             print("Nicht erkennbar")
             pass
         if count_white > 0 and count_black > 0:
-            #print("Verhältnis: " + str(int(count_white) / int(count_black) ))
             pass
-        
+
         try:
             img_c:np.ndarray = np.frombuffer(cam_c.getImage(), np.uint8).reshape((cam_c.getHeight(), cam_c.getWidth(), 4))
             data:list = self.checkImg(img_c)
 
             if len(data) < 3:
                 return ""
-                                   #     y   :   y    +    h    /2     x   :   x    +    w    /2        -> Obere linke Ecke
             img_crop:np.ndarray = img_c[data[1]:data[1] + data[3] /2, data[0]:data[0] + data[2] /2]
-            lower = np.array([200, 200, 200, 0  ], dtype = "uint8") 
+            lower = np.array([200, 200, 200, 0  ], dtype = "uint8")
             upper = np.array([255, 255, 255, 255], dtype = "uint8")
             mask:cv2.Mat = cv2.inRange(img_crop, lower, upper)
             count = cv2.countNonZero(mask)
-
-            # Schwarz und Weiß vergleichen. Vorsicht: Blau/Grau (Wand/Himmer) nicht mit zählen
-
-            # Mittleres Drittel in 3 Teile teilen (besser: 3 4x4 Bereiche)
-
-            # H Nur Mitte 
-            # S Mitte, Oben und Unten
-            # U Nur Unten
-
 
             if debug: print ("non zero"+count)
         except:
             return ""
 
         return "U"
-        
+
     def crop_pos(self, img:np.ndarray, posX, posY) -> np.ndarray:
         y,x = img.shape[0], img.shape[1]
         if posY <= y or posX <= x:
             return img[posY:posY+1,posX:posX+1]
         else:
-            #print("Dimensions!!!")
             robot.step(timestep)
-            return None     # Error - Dimensions wrong
-    
+            return None
+
     def crop_center(img:np.ndarray) -> np.ndarray:
         return CamEvaluator().crop_pos(img, 32, 20)
-    
-    def crop_right(img:np.ndarray, cropx:int, cropy:int): 
+
+    def crop_right(img:np.ndarray, cropx:int, cropy:int):
         y,x = img.shape[0], img.shape[1]
         startx = (x-x//4)-(cropx//2)
-        starty = y//2-(cropy//2)    
+        starty = y//2-(cropy//2)
         return img[starty:starty+cropy,startx:startx+cropx]
-    
+
     def crop_left(img:np.ndarray, cropx:int, cropy:int):
         y,x = img.shape[0], img.shape[1]
         startx = (x-(3*x//4))-(cropx//2)
-        starty = y//2-(cropy//2)    
+        starty = y//2-(cropy//2)
         return img[starty:starty+cropy,startx:startx+cropx]
-    
+
     def text(self, img) -> str:
-        return "" #pytesseract.image_to_string(img, config=("--psm 10")).strip()
-    
+        return ""
+
     def scanSide(self, img:np.ndarray, side:str) -> bool:
         if side == "r":
             img_new:np.ndarray = CamEvaluator.crop_center(img)
@@ -836,35 +693,33 @@ class CamEvaluator:
             img_new:np.ndarray = CamEvaluator.crop_center(img)
         else:
             pass
-            #print("Missing or wrong parameter for scanWhite(); side:str")
         return self.scanWhite(img_new)
-    
+
     def scanWhite(self, img_new:np.ndarray) -> bool:
         if img_new.size == 0:
             return False
-        print(img_new [0, 0])         ## Debugging / testing
+        print(img_new [0, 0])
         b, g, r, a = img_new[0, 0]
         if (b > 200) and (g > 200) and (r > 200):
             return True
         return False
-    
-    def scanColor(self, img_new:np.ndarray) -> str:    #(schwarz) / rot / gelb / white
-        #print(img_new [0, 0])         ## Debugging / testing
+
+    def scanColor(self, img_new:np.ndarray) -> str:
         b, g, r, a = img_new[0, 0]
         if (b > 200) and (g > 200) and (r > 200):
             return "w"
-        if ( 65 < b < 85) and (0 < g < 15) and (190 < r < 210):       # rot
+        if ( 65 < b < 85) and (0 < g < 15) and (190 < r < 210):
             return "r"
-        if ( 0 < b < 10) and (180 < g < 200) and (190 < r < 215):       # Gelb / Gold
+        if ( 0 < b < 10) and (180 < g < 200) and (190 < r < 215):
             return "g"
-        if ( 0 < b < 15) and (0 < g < 15) and (0 < r < 15):       # Schwarz (Aufpassen! - besser weiß suchen und schwarz finden)
+        if ( 0 < b < 15) and (0 < g < 15) and (0 < r < 15):
             return "s"
         return ""
-    #DUPCODE man kann abstand c l und r in eine methode verbinden
-    def abstand_c(self, img_c): 
-        place, dirpx, direction = 0, 0, "r"      #place == px von mitte zum Rand des Bildes (y=20 == Mitte)
+
+    def abstand_c(self, img_c):
+        place, dirpx, direction = 0, 0, "r"
         while robot.step(timestep) == 0 and place<32 and self.scanWhite(self.crop_pos(img_c, 32+place, 20)) and self.scanWhite(self.crop_pos(img_c, 32-place, 20)):
-            place += 1                      # dirpx == px with only one side with white (difference); direction = side
+            place += 1
         while robot.step(timestep) == 0 and place<32 and (self.scanWhite(self.crop_pos(img_c, 32+place+dirpx, 20)) or self.scanWhite(self.crop_pos(img_c, 32-place-dirpx, 20))):
             dirpx += 1
         if dirpx != 0:
@@ -873,11 +728,11 @@ class CamEvaluator:
         else:
             direction = ""
         return [place, dirpx, direction]
-    
-    def abstand_l(self, img_l): 
-        place, dirpx, direction = 0, 0, "r"      #place == px von mitte zum Rand des Bildes (y=20 == Mitte)
+
+    def abstand_l(self, img_l):
+        place, dirpx, direction = 0, 0, "r"
         while robot.step(timestep) == 0 and place<32 and self.scanWhite(self.crop_pos(img_l, 32+place, 20)) and self.scanWhite(self.crop_pos(img_l, 32-place, 20)):
-            place += 1                      # dirpx == px with only one side with white (difference); direction = side
+            place += 1
         while robot.step(timestep) == 0 and place<32 and (self.scanWhite(self.crop_pos(img_l, 32+place+dirpx, 20)) or self.scanWhite(self.crop_pos(img_l, 32-place-dirpx, 20))):
             dirpx += 1
         if dirpx != 0:
@@ -886,11 +741,11 @@ class CamEvaluator:
         else:
             direction = ""
         return [place, dirpx, direction]
-    
-    def abstand_r(self, img_r): 
-        place, dirpx, direction = 0, 0, "r"      #place == px von mitte zum Rand des Bildes (y=20 == Mitte)
+
+    def abstand_r(self, img_r):
+        place, dirpx, direction = 0, 0, "r"
         while robot.step(timestep) == 0 and place<32 and self.scanWhite(self.crop_pos(img_r, 32+place, 20)) and self.scanWhite(self.crop_pos(img_r, 32-place, 20)):
-            place += 1                      # dirpx == px with only one side with white (difference); direction = side
+            place += 1
         while robot.step(timestep) == 0 and place<32 and (self.scanWhite(self.crop_pos(img_r, 32+place+dirpx, 20)) or self.scanWhite(self.crop_pos(img_r, 32-place-dirpx, 20))):
             dirpx += 1
         if dirpx != 0:
@@ -899,82 +754,583 @@ class CamEvaluator:
         else:
             direction = ""
         return [place, dirpx, direction]
-camE = CamEvaluator()    
+
+camE = CamEvaluator()
+
+class MapingFullWalls2x:
+
+    def getRotation(offset=0):
+        global yaw
+        _, _, yaw = inertialUnit.getRollPitchYaw()
+        return (round((math.degrees(yaw) + offset) / 90) * 90) % 360
+
+    def mapWallCode(rotation, i):
+        if i in (1, 14):
+            return 1
+        if i == 10:
+            return 14 if rotation in (0, 180) else 15
+        idx = rotation // 90
+        if i in (2, 11, 15):
+            return [4, 3, 6, 2][idx]
+        if i in (3, 12, 16):
+            return [6, 2, 4, 3][idx]
+        if i in (7, 13, 17):
+            return [7, 9, 8, 10][idx]
+        return i
+
+    def updateMap():
+        mapX2x, mapZ2x = MapingFullWalls2x.addTileToArray()
+        scans = [
+            (0,   LidarEvaluator.checkFrontWall(), LidarEvaluator.checkMidFrontWall(), LidarEvaluator.checkFarFrontWall()),
+            (270, LidarEvaluator.checkRightWall(), LidarEvaluator.checkMidRightWall(), LidarEvaluator.checkFarRightWall()),
+            (180, LidarEvaluator.checkBackWall(),  LidarEvaluator.checkMidBackWall(),  LidarEvaluator.checkFarBackWall()),
+            (90,  LidarEvaluator.checkLeftWall(),  LidarEvaluator.checkMidLeftWall(),  LidarEvaluator.checkFarLeftWall()),
+        ]
+        # Conditional far call (v2): far is only consulted when no closer wall
+        # blocks the view. writeDistantWall still clears stale 18s when called.
+        for angle, near, mid, far in scans:
+            rotation = MapingFullWalls2x.getRotation(angle)
+            robotTileX, robotTileZ = MotionController.get1xMapCoordinates(
+                gps.getValues()[0], gps.getValues()[2]
+            )
+            mapX2x, mapZ2x = MotionController.get2xMapCoordinates(
+                gps.getValues()[0], gps.getValues()[2]
+            )
+
+            if MapingFullWalls2x.addWallsToArray(angle, near, mapX2x, mapZ2x) != 1:
+                if MapingFullWalls2x.addMidWallsToArray(angle, mid, mapX2x, mapZ2x) not in (14, 15):
+                    MapingFullWalls2x.addFarWallsToArray(angle, far, mapX2x, mapZ2x)
+        MapingFullWalls2x.addRoundedWallsToArray()
+
+    def checkWall(direction):
+        angles = {"front": 0, "right": 270, "back": 180, "left": 90}
+        if direction not in angles:
+            return 1
+        mapX2x, mapZ2x = MotionController.get2xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
+        rotation = MapingFullWalls2x.getRotation(angles[direction])
+        if rotation == 0:
+            positions = [(mapX2x, mapZ2x - 1), (mapX2x, mapZ2x - 2)]
+        elif rotation == 90:
+            positions = [(mapX2x - 1, mapZ2x), (mapX2x - 2, mapZ2x)]
+        elif rotation == 180:
+            positions = [(mapX2x, mapZ2x + 1), (mapX2x, mapZ2x + 2)]
+        else:
+            positions = [(mapX2x + 1, mapZ2x), (mapX2x + 2, mapZ2x)]
+        for index, (x, z) in enumerate(positions):
+            if 0 <= z < len(map2x) and 0 <= x < len(map2x[0]):
+                value = map2x[z][x]
+                if index == 0 and value in (1, 2, 3, 4, 6, 7, 8, 9, 10, 14, 15, 18):
+                    return value
+                if index == 1 and value not in (-1, 0, 5):
+                    return value
+        return 0
+
+    def addWallsToArray(direction, i, mapX2x, mapZ2x):
+        rotation = MapingFullWalls2x.getRotation(direction)
+        i = MapingFullWalls2x.mapWallCode(rotation, i)
+        if rotation == 0:
+            x, z = mapX2x, mapZ2x - 1
+        elif rotation == 90:
+            x, z = mapX2x - 1, mapZ2x
+        elif rotation == 180:
+            x, z = mapX2x, mapZ2x + 1
+        else:
+            x, z = mapX2x + 1, mapZ2x
+        if 0 <= z < len(map2x) and 0 <= x < len(map2x[0]):
+            oldValue = map2x[z][x]
+            if i != 0:
+                if oldValue in (-1, 0, 18) or (oldValue in (2, 3, 4, 6, 7, 8, 9, 10) and i == 1):
+                    map2x[z][x] = i
+            elif oldValue in (-1, 18):
+                map2x[z][x] = 0
+        return i
+
+    def writeDistantWall(direction, i, stepOffset, mapX2x, mapZ2x):
+        rotation = MapingFullWalls2x.getRotation(direction)
+        if i != 0:
+            i = MapingFullWalls2x.mapWallCode(rotation, i)
+
+        # A zero means no wall was detected. It must never grow the map.
+        # It may only clear a stale provisional wall marker if the target
+        # already lies inside the current map.
+        if rotation == 0:
+            x, z = mapX2x, mapZ2x - stepOffset
+        elif rotation == 90:
+            x, z = mapX2x - stepOffset, mapZ2x
+        elif rotation == 180:
+            x, z = mapX2x, mapZ2x + stepOffset
+        else:
+            x, z = mapX2x + stepOffset, mapZ2x
+
+        if i == 0:
+            if 0 <= z < len(map2x) and 0 <= x < len(map2x[0]):
+                if map2x[z][x] == 18:
+                    map2x[z][x] = 0
+            return 0
+
+        # Only a positive wall detection is allowed to expand the map.
+        while not (0 <= z < len(map2x) and 0 <= x < len(map2x[0])):
+            if x < 0:
+                MapingFullWalls2x.expandLeft2x()
+            elif z < 0:
+                MapingFullWalls2x.expandUp2x()
+            elif z >= len(map2x):
+                MapingFullWalls2x.expandDown2x()
+            elif x >= len(map2x[0]):
+                MapingFullWalls2x.expandRight2x()
+
+            mapX2x, mapZ2x = MotionController.get2xMapCoordinates(
+                gps.getValues()[0], gps.getValues()[2]
+            )
+            if rotation == 0:
+                x, z = mapX2x, mapZ2x - stepOffset
+            elif rotation == 90:
+                x, z = mapX2x - stepOffset, mapZ2x
+            elif rotation == 180:
+                x, z = mapX2x, mapZ2x + stepOffset
+            else:
+                x, z = mapX2x + stepOffset, mapZ2x
+
+        if i == 1:
+            i = 18
+        if map2x[z][x] == -1:
+            map2x[z][x] = i
+        return i
+
+    def addMidWallsToArray(direction, i, mapX2x, mapZ2x):
+        return MapingFullWalls2x.writeDistantWall(direction, i, 2, mapX2x, mapZ2x)
+
+    def addFarWallsToArray(direction, i, mapX2x, mapZ2x):
+        return MapingFullWalls2x.writeDistantWall(direction, i, 3, mapX2x, mapZ2x)
+
+    def addTileToArray():
+        mapX2x, mapZ2x = MotionController.get2xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
+        if mapX2x < 1:
+            MapingFullWalls2x.expandLeft2x()
+            mapX2x, mapZ2x = MotionController.get2xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
+        if mapZ2x < 1:
+            MapingFullWalls2x.expandUp2x()
+            mapX2x, mapZ2x = MotionController.get2xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
+        if mapZ2x >= len(map2x):
+            MapingFullWalls2x.expandDown2x()
+        if mapX2x >= len(map2x[0]):
+            MapingFullWalls2x.expandRight2x()
+        if map2x[mapZ2x][mapX2x] == -1:
+            map2x[mapZ2x][mapX2x] = 0
+        return mapX2x, mapZ2x
+
+    def expandRight2x():
+        for row in map2x: row.extend([-1, -1])
+        MappingTiles1x.expandRight1x()
+
+    def expandLeft2x():
+        global originPosX
+
+        for row in map2x:
+            row[:0] = [-1, -1]
+
+        originPosX -= distanceTile
+
+        MappingTiles1x.expandLeft1x()
+
+    def expandDown2x():
+        map2x.append([-1] * len(map2x[0])); map2x.append([-1] * len(map2x[0]))
+        MappingTiles1x.expandDown1x()
+
+    def expandUp2x():
+        global originPosZ
+        map2x.insert(0, [-1] * len(map2x[0])); map2x.insert(0, [-1] * len(map2x[0]))
+        originPosZ -= distanceTile
+        MappingTiles1x.expandUp1x()
+
+    def getRobotCorners(mapX2x, mapZ2x, rotation):
+        corners = {
+            0:   [(-1, -1), (1, -1), (1, 1), (-1, 1)],
+            90:  [(-1, 1),  (-1, -1), (1, -1), (1, 1)],
+            180: [(1, 1),   (-1, 1),  (-1, -1), (1, -1)],
+            270: [(1, -1),  (1, 1),   (-1, 1),  (-1, -1)],
+        }
+        name = ("front_left", "front_right", "back_right", "back_left")
+        coords = corners[rotation % 360]
+        return {name[i]: (mapX2x + coords[i][0], mapZ2x + coords[i][1]) for i in range(4)}
+
+    def addRoundedWallsToArray():
+        rotation = MapingFullWalls2x.getRotation()
+        for corner_name in ("front_left", "front_right", "back_left", "back_right"):
+            detection = LidarEvaluator.checkRoundedCorner(corner_name)
+            if detection == 0:
+                continue
+            mapX2x, mapZ2x = MotionController.get2xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
+            cx, cz = MapingFullWalls2x.getRobotCorners(mapX2x, mapZ2x, rotation)[corner_name]
+            while cx < 0 or cz < 0 or cz >= len(map2x) or cx >= len(map2x[0]):
+                if cx < 0: MapingFullWalls2x.expandLeft2x()
+                elif cz < 0: MapingFullWalls2x.expandUp2x()
+                elif cz >= len(map2x): MapingFullWalls2x.expandDown2x()
+                elif cx >= len(map2x[0]): MapingFullWalls2x.expandRight2x()
+                mapX2x, mapZ2x = MotionController.get2xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
+                cx, cz = MapingFullWalls2x.getRobotCorners(mapX2x, mapZ2x, rotation)[corner_name]
+            code = 20 if detection == 2 else 21
+            old = map2x[cz][cx]
+            if old in (-1, 0, 18):
+                map2x[cz][cx] = code
+            elif old == 21 and detection == 2:
+                map2x[cz][cx] = 20
+
+    def printMap2x():
+        for row in map2x:
+            print(row)
 
 
-class Strategy1: #NEU
-    def step():
-        if LidarEvaluator.checkFrontWall() == False: 
-            MotionController.moveStep()
-        elif LidarEvaluator.checkLeftWall() == False:
-            MotionController.ninetyDegreeRotation("left")
-            MotionController.moveStep()
-        elif LidarEvaluator.checkRightWall() == False:
+class MappingTiles1x:
+
+    def updateTile(tileType="unknown", pic=None):
+        tile = MappingTiles1x.getTile()
+        tile.visited = True
+
+        if tileType != "unknown":
+            tile.tileType = tileType
+
+        if pic is not None:
+            tile.pic = pic
+
+    def updateFrontTile(tileType, pic=None):
+        mapX1x, mapZ1x = MotionController.get1xMapCoordinates(
+            gps.getValues()[0], gps.getValues()[2]
+        )
+
+        rotation = MapingFullWalls2x.getRotation()
+        offsets = {
+            0: (0, -1),
+            90: (-1, 0),
+            180: (0, 1),
+            270: (1, 0)
+        }
+
+        dx, dz = offsets[rotation]
+        nx, nz = mapX1x + dx, mapZ1x + dz
+
+        # Expand both maps if necessary
+        while nx < 0 or nz < 0 or nx >= len(map1x[0]) or nz >= len(map1x):
+
+            if nx < 0:
+                MapingFullWalls2x.expandLeft2x()
+            elif nz < 0:
+                MapingFullWalls2x.expandUp2x()
+            elif nx >= len(map1x[0]):
+                MapingFullWalls2x.expandRight2x()
+            elif nz >= len(map1x):
+                MapingFullWalls2x.expandDown2x()
+
+            mapX1x, mapZ1x = MotionController.get1xMapCoordinates(
+                gps.getValues()[0], gps.getValues()[2]
+            )
+
+            nx, nz = mapX1x + dx, mapZ1x + dz
+
+        tile = map1x[nz][nx]
+        tile.tileType = tileType
+
+        if pic is not None:
+            tile.pic = pic
+
+    def getTile():
+        mapX1x, mapZ1x = MotionController.get1xMapCoordinates(
+            gps.getValues()[0], gps.getValues()[2]
+        )
+
+        if mapX1x < 0:
+            MapingFullWalls2x.expandLeft2x()
+            mapX1x, mapZ1x = MotionController.get1xMapCoordinates(
+                gps.getValues()[0], gps.getValues()[2]
+            )
+
+        if mapZ1x < 0:
+            MapingFullWalls2x.expandUp2x()
+            mapX1x, mapZ1x = MotionController.get1xMapCoordinates(
+                gps.getValues()[0], gps.getValues()[2]
+            )
+
+        if mapX1x >= len(map1x[0]):
+            MapingFullWalls2x.expandRight2x()
+
+        if mapZ1x >= len(map1x):
+            MapingFullWalls2x.expandDown2x()
+
+        return map1x[mapZ1x][mapX1x]
+
+    def getFrontTile():
+        mapX1x, mapZ1x = MotionController.get1xMapCoordinates(
+            gps.getValues()[0], gps.getValues()[2]
+        )
+
+        rotation = MapingFullWalls2x.getRotation()
+        offsets = {
+            0: (0, -1),
+            90: (-1, 0),
+            180: (0, 1),
+            270: (1, 0)
+        }
+
+        dx, dz = offsets[rotation]
+        nx, nz = mapX1x + dx, mapZ1x + dz
+
+        if 0 <= nz < len(map1x) and 0 <= nx < len(map1x[0]):
+            return map1x[nz][nx]
+
+        return None
+
+    def isHoleInFront():
+        tile = MappingTiles1x.getFrontTile()
+        return tile is not None and tile.tileType == "hole"
+
+    def expandRight1x():
+        for row in map1x:
+            row.append(Tile())
+
+    def expandLeft1x():
+        for row in map1x:
+            row.insert(0, Tile())
+
+    def expandDown1x():
+        map1x.append([Tile() for _ in range(len(map1x[0]))])
+
+    def expandUp1x():
+        map1x.insert(0, [Tile() for _ in range(len(map1x[0]))])
+
+    def printMap1x():
+        for row in map1x:
+            print([(t.tileType, t.visited, t.pic) for t in row])
+
+
+
+class Tile:
+    def __init__(self, visited=False, tileType="unknown", pic=None):
+        self.visited = visited
+        self.tileType = tileType
+        self.pic = pic
+
+class finalMapping:
+
+    def addRoundedWallsToFinalMap():
+        for row in range(1, len(map2x) - 1, 2):
+            for col in range(1, len(map2x[0]) - 1, 2):
+                val = map2x[row][col]
+                if val not in (7, 8, 9, 10):
+                    continue
+
+                left, right = map2x[row][col - 1], map2x[row][col + 1]
+                up, down = map2x[row - 1][col], map2x[row + 1][col]
+                r2, c2 = row * 2, col * 2
+
+                if left in (2, 3, 7, 8) and right in (2, 3, 7, 8):
+                    finalMap[r2][c2 - 2] = '0'
+                    finalMap[r2][c2 - 1] = '1'
+                    finalMap[r2][c2] = '1'
+                    finalMap[r2][c2 + 1] = '1'
+                    finalMap[r2][c2 + 2] = '0'
+                elif up in (4, 6, 9, 10) and down in (4, 6, 9, 10):
+                    finalMap[r2 - 2][c2] = '0'
+                    finalMap[r2 - 1][c2] = '1'
+                    finalMap[r2][c2] = '1'
+                    finalMap[r2 + 1][c2] = '1'
+                    finalMap[r2 + 2][c2] = '0'
+
+    def convertMap2xToFinalMap():
+        finalMap.clear()
+        for _ in range((len(map2x) - 1) * 2 + 1):
+            finalMap.append(['0'] * ((len(map2x[0]) - 1) * 2 + 1))
+
+        startFinalMapX, startFinalMapZ = MotionController.get2xMapCoordinates(initX, initZ)
+        finalMapping.setTileFinalMap(startFinalMapX * 2, startFinalMapZ * 2, '5')
+        finalMapping.addWallsToFinalMap()
+        finalMapping.addRoundedWallsToFinalMap()
+
+    def addWallsToFinalMap():
+        for row in range(len(map2x)):
+            for col in range(len(map2x[0])):
+                val = map2x[row][col]
+                r2, c2 = row * 2, col * 2
+
+                if val in (1, 18):
+                    for k in range(-2, 3):
+                        if row % 2 == 0:
+                            finalMap[r2][c2 + k] = '1'
+                        else:
+                            finalMap[r2 + k][c2] = '1'
+                elif val == 14:
+                    for k in range(-2, 3):
+                        finalMap[r2][c2 + k] = '1'
+                elif val == 15:
+                    for k in range(-2, 3):
+                        finalMap[r2 + k][c2] = '1'
+                elif val in (2, 7):
+                    for k in range(-2, 1):
+                        finalMap[r2 + k][c2] = '1'
+                elif val in (3, 8):
+                    for k in range(0, 3):
+                        finalMap[r2 + k][c2] = '1'
+                elif val in (4, 9):
+                    for k in range(-2, 1):
+                        finalMap[r2][c2 + k] = '1'
+                elif val in (6, 10):
+                    for k in range(0, 3):
+                        finalMap[r2][c2 + k] = '1'
+
+    def setTileFinalMap(MapX, MapZ, i):
+        finalMap[MapZ - 1][MapX - 1] = i
+        finalMap[MapZ - 1][MapX + 1] = i
+        finalMap[MapZ + 1][MapX - 1] = i
+        finalMap[MapZ + 1][MapX + 1] = i
+
+    def addOuterWalls():
+        for col in range(len(finalMap[0])):
+            finalMap[0][col] = '1'
+            finalMap[-1][col] = '1'
+
+        for row in range(len(finalMap)):
+            finalMap[row][0] = '1'
+            finalMap[row][-1] = '1'
+
+    def addAllTiles():
+        for row in range(len(map1x)):
+            for col in range(len(map1x[0])):
+                tile = map1x[row][col]
+                if tile.tileType == "hole":
+                    finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, '2')
+                if tile.tileType == "Swamp":
+                    finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, '3')
+                if tile.tileType == "Checkpoint":
+                    finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, '4')
+                if tile.tileType == "Start":
+                    finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, '5')
+                if tile.tileType == "blue":
+                    finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, 'b')
+                if tile.tileType == "purple":
+                    finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, 'p')
+
+    def printFinalMap():
+        for row in finalMap:
+            print(row)
+
+class Strategies:
+    def LeftToRightWallStrategy():
+        if not hasattr(Strategies, "followLeft"):
+            Strategies.followLeft = True
+
+        # Phase 1: Follow the left wall.
+        if Strategies.followLeft:
+
+            if MovementEvaluator.checkWall("right") != 0:
+                Strategies.followLeft = False
+                Strategies.RightHandStrategyStep()
+                return
+
+            if MovementEvaluator.checkWall("left") == 0:
+                MotionController.ninetyDegreeRotation("left")
+                if not MappingTiles1x.isHoleInFront():
+                    MotionController.moveStep()
+                    return
+                else:
+                    MotionController.ninetyDegreeRotation("right")
+
+            if MovementEvaluator.checkWall("front") == 0:
+                if not MappingTiles1x.isHoleInFront():
+                    MotionController.moveStep()
+                    return
+
+            if MovementEvaluator.checkWall("right") == 0:
+                MotionController.ninetyDegreeRotation("right")
+                if not MappingTiles1x.isHoleInFront():
+                    MotionController.moveStep()
+                    return
+                else:
+                    MotionController.ninetyDegreeRotation("left")
+
             MotionController.ninetyDegreeRotation("right")
+            MotionController.ninetyDegreeRotation("right")
+            if not MappingTiles1x.isHoleInFront():
+                MotionController.moveStep()
+            return
+        else:
+            # Phase 2: Follow the right wall.
+            Strategies.RightHandStrategyStep()
+
+    def RightHandStrategyStep():
+        if MovementEvaluator.checkWall("right") == 0:
+            MotionController.ninetyDegreeRotation("right")
+            if not MappingTiles1x.isHoleInFront():
+                MotionController.moveStep()
+                return
+            else:
+                MotionController.ninetyDegreeRotation("left")
+
+        if MovementEvaluator.checkWall("front") == 0:
+            if not MappingTiles1x.isHoleInFront():
+                MotionController.moveStep()
+                return
+
+        if MovementEvaluator.checkWall("left") == 0:
+            MotionController.ninetyDegreeRotation("left")
+            if not MappingTiles1x.isHoleInFront():
+                MotionController.moveStep()
+                return
+            else:
+                MotionController.ninetyDegreeRotation("right")
+
+        MotionController.ninetyDegreeRotation("right")
+        MotionController.ninetyDegreeRotation("right")
+        if not MappingTiles1x.isHoleInFront():
             MotionController.moveStep()
 
-class RightHandStrategy: #NEU
-    def step():
-        if LidarEvaluator.checkRightWall() == False:
-            MotionController.ninetyDegreeRotation("right")
-            MotionController.moveStep()
-        elif LidarEvaluator.checkFrontWall() == False:
-            MotionController.moveStep()
-        elif LidarEvaluator.checkLeftWall() == False:
+    def LeftHandStrategyStep():
+        if MovementEvaluator.checkWall("left") == 0:
             MotionController.ninetyDegreeRotation("left")
+            if not MappingTiles1x.isHoleInFront():
+                MotionController.moveStep()
+                return
+            else:
+                MotionController.ninetyDegreeRotation("right")
+
+        if MovementEvaluator.checkWall("front") == 0:
+            if not MappingTiles1x.isHoleInFront():
+                MotionController.moveStep()
+                return
+
+        if MovementEvaluator.checkWall("right") == 0:
+            MotionController.ninetyDegreeRotation("right")
+            if not MappingTiles1x.isHoleInFront():
+                MotionController.moveStep()
+                return
+            else:
+                MotionController.ninetyDegreeRotation("left")
+
+        MotionController.ninetyDegreeRotation("right")
+        MotionController.ninetyDegreeRotation("right")
+        if not MappingTiles1x.isHoleInFront():
             MotionController.moveStep()
 
 MotionController.stop()
 delayTicks(5)
-#areaOneMap = RoomMapping(1)
-#worldMap = WorldMapping()
-strategy = RightHandStrategy() 
-lidarEv = LidarEvaluator()
-gpsEv = GPSEvaluator()
-usEv = UsSensorEvaluator()
+originPosX = gps.getValues()[0]
+originPosZ = gps.getValues()[2]
+initX, initZ = MotionController.getTile(gps.getValues()[0], gps.getValues()[2])
+map1x = [[Tile()]]
+MappingTiles1x.updateTile("Start")
+MapingFullWalls2x.updateMap()
 
 
-'''
-while robot.step(timestep) != -1:
-    if gpsEv.stuck():
-        print("Stuck")
-        MotionController.backward()
-        delay(50)
-        MotionController.ninetyDegreeRotation("left")
-    
-    usEv.updateHole()
-    if usEv.holeInFront:
-        if usEv.checkHoleInFront():
-            MotionController.ninetyDegreeRotation("left")
-    
-    if ColorSensor.checkHole():
-        #behandle Loch als Wand
-        MotionController.backward()
-        delay(50)
-        MotionController.ninetyDegreeRotation("left")
-        MotionController.forward()
-        
-        if gpsEv.stuck():
-            MotionController.backward()
-            delay(50)
-            MotionController.ninetyDegreeRotation("left")
-           
-        MotionController.forward()
-        delay(2000)
-        
-    camE.check()
-    MotionController.forward()
-    lidarEv.checkleftRotation()
-    if lidarEv.leftRotation == False and lidarEv.checkNoLeftWall():
-        MotionController.ninetyDegreeRotation("left")
-        lidarEv.leftRotation = True
-    elif LidarEvaluator.checkFrontLeftWall():
-        MotionController.ninetyDegreeRotation("right")
-    elif LidarEvaluator.checkFrontRightWall():
-        MotionController.ninetyDegreeRotation("left")
-    elif LidarEvaluator.checkFrontWall():
-        MotionController.ninetyDegreeRotation("left")
-        '''
-while robot.step(timestep) != -1:
-    strategy.step()
+while robot.step(timestep) != -1 and not ReceiverCommunicator.checkLoP() and robot.getTime() < 470 - (10 * timestep / 1000): #or stops after only 10s are left to give the map
+    MappingTiles1x.getTile().visited = True
+    Strategies.RightHandStrategyStep()
 
+    if MappingTiles1x.getTile().tileType == "Start":
+        break
+
+MapingFullWalls2x.printMap2x()
+MappingTiles1x.printMap1x()
+finalMapping.convertMap2xToFinalMap()
+finalMapping.addOuterWalls()
+finalMapping.addAllTiles()
+finalMapping.printFinalMap()
+EmitterCommunicator.sendMap()
+robot.step(timestep)
