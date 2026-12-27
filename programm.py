@@ -5,6 +5,7 @@ import numpy as np
 import math
 import struct # Use the struct module in order to pack the message sent to the Main Supervisor
 import cv2
+import logging
 
 
 debug = True
@@ -70,6 +71,22 @@ def delay(time:int):
 		if (robot.getTime() - initTime) * 1000.0 > time:
 			return None
 
+class ColorFormatter(logging.Formatter):
+    COLORS = {
+        logging.DEBUG: "\033[36m",     # Cyan
+        logging.INFO: "\033[32m",      # Grün
+        logging.WARNING: "\033[33m",   # Gelb
+        logging.ERROR: "\033[31m",     # Rot
+        logging.CRITICAL: "\033[41m",  # Roter Hintergrund
+    }
+    RESET = "\033[0m"
+
+    def format(self, record):
+        message = super().format(record)
+        color = self.COLORS.get(record.levelno, "")
+        return f"{color}{message}{self.RESET}" if color else message
+
+
 class UsSensorEvaluator:
     def checkHoleInFront():
         if 0.55<distanceSensor.getValue()<0.57:
@@ -88,16 +105,22 @@ class ColorSensor:
 
     def getTileType():
         r, g, b = ColorSensor.readColor()
-        if r < 40 and g < 40 and b < 40:
-            print("ColorHole")
+        print(f'rot: {r}, grün  {g}, blau {b}')
+        if r < 32 and g < 32 and b < 32:
+            logging.info("ColorHole")
             return "hole"
-        elif r > 140 and (r - b) > 35 and (g - b) > 20 and r >= g:
+        elif r < 10 and 190 < g < 205 and 190 < b < 205:
+            logging.info("Contact")
+            return "Contact"
+        elif 165 < r < 175 and 130 < g < 145 and 70 < b < 80:
+            logging.info("Swamp")
             return "Swamp"
-        elif 65 < r < 115 and abs(r - g) < 12 and 8 <= (b - g) < 25:
+        elif 45 < r < 60 and 45 < g < 60 and 45 < b < 60:
+            logging.info("Checkpoint")
             return "Checkpoint"
-        elif b > 200 and r < 130 and g < 130:
+        elif 45 < r < 55 and 45 < g < 55 and 230 < b < 240:
             return "blue"
-        elif r > 110 and b > 160 and g < 130 and (b - g) > 60:
+        elif 105 < r < 115 and 40 < g < 55 and 180 < b < 200:
             return "purple"
         #elif r > 200 and g > 200 and b < 130:
         #    return "yellow"
@@ -334,8 +357,6 @@ class MotionController:
         while precisionRotation / 2 < remainingAngle < (2 * math.pi) - precisionRotation / 2:
             turnDoneProzent = (1 - remainingAngle / (2 * math.pi))**25
             turnSpeed = 6.28 - 6.03 * (3 * turnDoneProzent**2 - 2 * turnDoneProzent**3)
-            print(math.degrees(remainingAngle))
-            print(math.degrees(remainingAngle % (2*math.pi)))
             if remainingAngle % (2*math.pi) < math.pi:
                 MotionController.turnRight(turnSpeed)
             else:
@@ -384,6 +405,8 @@ class MovementEvaluator:
         tileType = ColorSensor.getTileType()
         if ColorSensor.checkHole() or UsSensorEvaluator.checkHoleInFront():
             MappingTiles1x.updateFrontTile("hole")
+        elif tileType == "Contact":
+            MappingTiles1x.updateFrontTile("Contact")
         elif tileType == "Swamp":
             MappingTiles1x.updateFrontTile("Swamp")
         elif tileType == "Checkpoint":
@@ -1084,6 +1107,10 @@ class MappingTiles1x:
 
         return None
 
+    def isOnContact():
+        tile = MappingTiles1x.getTile()
+        return tile is not None and tile.tileType == "Contact"    
+
     def isHoleInFront():
         tile = MappingTiles1x.getFrontTile()
         return tile is not None and tile.tileType == "hole"
@@ -1314,6 +1341,9 @@ class Strategies:
         if not MappingTiles1x.isHoleInFront():
             MotionController.moveStep()
 
+handler = logging.StreamHandler()
+handler.setFormatter(ColorFormatter("%(levelname)s: %(message)s"))
+logging.basicConfig(level=logging.INFO, handlers=[handler])
 MotionController.stop()
 delayTicks(5)
 originPosX = gps.getValues()[0]
@@ -1325,12 +1355,15 @@ MapingFullWalls2x.updateMap()
 
 
 while robot.step(timestep) != -1 and not ReceiverCommunicator.checkLoP() and robot.getTime() < 470 - (10 * timestep / 1000): #or stops after only 10s are left to give the map
+    if MappingTiles1x.isOnContact():
+        delay(6000)
     MappingTiles1x.getTile().visited = True
     Strategies.RightHandStrategyStep()
+    MapingFullWalls2x.printMap2x()
 
     if MappingTiles1x.getTile().tileType == "Start":
         break
-
+print("Hallo Welt")
 MapingFullWalls2x.printMap2x()
 MappingTiles1x.printMap1x()
 finalMapping.convertMap2xToFinalMap()
