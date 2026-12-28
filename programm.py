@@ -463,6 +463,365 @@ class MovementEvaluator:
         elif tileType == "red":
             MappingTiles1x.updateFrontTile("red")
 
+class CamEvaluator:
+
+    def check(self) -> str:
+        bild:list = []
+        # img_l:np.ndarray = np.frombuffer(cam_l.getImage(), np.uint8).reshape((cam_l.getHeight(), cam_l.getWidth(), 4))
+        img_c:np.ndarray = np.frombuffer(cam_c.getImage(), np.uint8).reshape((cam_c.getHeight(), cam_c.getWidth(), 4))
+        img_r:np.ndarray = np.frombuffer(cam_r.getImage(), np.uint8).reshape((cam_r.getHeight(), cam_r.getWidth(), 4))
+
+        bildL:list[int] = []
+        bildC:list[int] = []
+        bildR:list[int] = []
+
+        #print( "Links:" + str(erkennen.ecke()[1]))
+        #print("Rechts:" + str(erkennen.ecke()[0]))
+        # zonen.ecke kleiner halb Feld (2) oder kleiner ein Feld (1,2)
+        if LidarEvaluator.checkFrontWall() :             #usVorneRechts_0.getValue() < 0.2: # or True:
+            if debug: print("Überprüfe Vorne")
+            bildR:list[int] = self.checkImg(img_c)  #FEHLER sollte eigentlich bildC sein weil wir checken ja auch img_c und nicht bildR
+        if LidarEvaluator.checkLeftWall():             #usHalbVorneLinks_6.getValue() < 0.7:
+            if debug: print("Überprüfe Links")
+            # bildL:list[int] = self.checkImg(img_l)
+        if LidarEvaluator.checkRightWall():             #usHalbVorneRechts_1.getValue() < 0.7 and usVorneRechts_0.getValue() < 0.2:
+            if debug: print("Überprüfe Rechts")
+            bildR:list[int] = self.checkImg(img_r)
+
+        waende:list = [2,2,2]#erkennen.ecke()  # [rechts, links, vorne]
+        print(f'Bildlängen: C:{len(bildC)}, L:{len(bildL)}, R:{len(bildR)}')
+        if len(bildC) > 5 and waende[2] == 2 :       # != 9
+            bild = ["c", str(bildC[0]), str(bildC[1]), str(bildC[2]), str(bildC[3]), str(bildC[4]), str(bildC[5])]
+        if len(bildL) > 5 and waende[1] == 2 :
+            bild = ["l", str(bildL[0]), str(bildL[1]), str(bildL[2]), str(bildL[3]), str(bildL[4]), str(bildL[5])]
+        if len(bildR) > 5 and waende[0] == 2 :
+            bild = ["r", str(bildR[0]), str(bildR[1]), str(bildR[2]), str(bildR[3]), str(bildR[4]), str(bildR[5])]
+
+        if len(bild) > 0:
+            print("Bild auf Kamera " + str(bild[0]) + ": " + str(bild))
+
+            self.scanImageOld(bild[0])  # ,bild
+            return True
+        return ""
+
+
+    def getImage(cam) -> np.ndarray:
+        return np.frombuffer( cam.getImage() , np.uint8).reshape(cam.getHeight(), cam.getWidth(), 4)
+
+
+    def countColour(img) -> list:
+        '''
+        Counts pixels of specific power
+        Returns:
+        list of pixels: red, orange, black, white
+        '''
+        lower_red = np.array([ 60,  0, 185,   0], dtype = "uint8")
+        upper_red = np.array([100, 20, 240, 255], dtype = "uint8")
+        mask_red:cv2.Mat = cv2.inRange(img, lower_red, upper_red)
+        count_red = cv2.countNonZero(mask_red)
+
+        lower_orange = np.array([0, 170, 185,   0], dtype = "uint8")
+        upper_orange = np.array([20, 220, 240, 255], dtype = "uint8")
+        mask_orange:cv2.Mat = cv2.inRange(img, lower_orange, upper_orange)
+        count_orange = cv2.countNonZero(mask_orange)
+
+        lower_black = np.array([ 0,  0,  0,   0], dtype = "uint8")
+        upper_black = np.array([20, 20, 20, 255], dtype = "uint8")
+        mask_black:cv2.Mat = cv2.inRange(img, lower_black, upper_black)
+        count_black = cv2.countNonZero(mask_black)
+
+        lower_white = np.array([200, 200, 200, 0  ], dtype = "uint8")
+        upper_white = np.array([255, 255, 255, 255], dtype = "uint8")
+        mask_white:cv2.Mat = cv2.inRange(img, lower_white, upper_white)
+        count_white = cv2.countNonZero(mask_white)
+
+        return[count_red, count_orange, count_black, count_white]
+
+    def checkImg(self, img:np.ndarray) -> list:
+        "@return Liste mit den Werten [x, y, w, h, area, ratio] des gefundenen Zeichens"
+        or_img:np.ndarray = img.copy()      # Originalbild sichern
+        o2_img:np.ndarray = img.copy()      # Originalbild sichern
+        img:cv2.Mat = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) # Grayscale image
+        img, thresh = cv2.threshold(img, 120, 255, cv2.THRESH_BINARY_INV) # Inverse threshold image (0-80 -> white; 80-255 -> black)
+        contours, hierarchy = cv2.findContours(thresh, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE) # Find all shapes within thresholded image
+
+        for cnt in contours:
+            x, y, w, h = cv2.boundingRect(cnt)   # Find width and height of contour
+            contArea = cv2.contourArea(cnt)   # Area covered by the shape
+            ratio = w / h    # Calculate width to height ratio of contour
+
+            if ((contArea > 90 and contArea < 900 and ratio > 0.5 and ratio < 1.5) or ( contArea > 35 and ratio > 0.95 and ratio < 1.05)) :
+                if debug:
+                    print("Bild x;y: " + str(x) + ";" + str(y) + "  w;h: " + str(w) + ";" + str(h))
+                    print("Flaeche: " + str(contArea))
+                    print("w/h Verhaeltnis: " + str(ratio))
+                    pass
+
+                colours:list = CamEvaluator.countColour(o2_img)
+                print("Farben auf Kamera: " + str(colours))
+                if colours == [0,0,0,0]: return ""
+
+                return [x, y, w, h, contArea, ratio]
+            else:
+                if debug:
+                    pass
+                    print("Nichts")
+                    print("Bild x;y: " + str(x) + ";" + str(y) + "  w;h: " + str(w) + ";" + str(h))
+                    print("Flaeche: " + str(contArea))
+                    print("w/h Verhaeltnis: " + str(ratio))
+                    print("Nichts2")
+        return []
+
+    def scanImageOld(self, img_side:str):
+        print("Bild auf Seite: " + str(img_side))
+        MotionController.stop()
+        delay(30)
+
+        if img_side == "c":
+            colours:list = CamEvaluator.countColour(CamEvaluator.getImage(cam_c))
+            img_c = CamEvaluator.getImage(cam_c)
+
+            robot.step(timestep)
+            delay(1000)
+            if(not self.scanSide(img_c, "c")):
+                if self.scanWhite(self.crop_pos(img_c, 6, 20)):
+                    j = 0
+                    while robot.step(timestep) == 0 and not self.scanSide(img_c, "c") and j < 41:
+                        img_c = CamEvaluator.getImage(cam_c)
+                        j += 1
+                elif self.scanWhite(self.crop_pos(img_c, 60, 20)):
+                    j = 0
+                    while robot.step(timestep) == 0 and not self.scanSide(img_c, "c") and j < 41:
+                        img_c = CamEvaluator.getImage(cam_c)
+                        j += 1
+
+            MotionController.stop()
+            robot.step(timestep)
+            delay(2000)
+
+            sign:str = self.getsign(colours)
+            if (sign != ""):
+              pass
+
+            MotionController.forward()
+            delay(500)
+
+        if img_side == "r":
+            colours:list = CamEvaluator.countColour(CamEvaluator.getImage(cam_r))
+            img_r = CamEvaluator.getImage(cam_r)
+
+            robot.step(timestep)
+            delay(1000)
+            if(not self.scanSide(img_r, "r")):
+                if self.scanWhite(self.crop_pos(img_r, 6, 20)):
+                    j = 0
+                    while robot.step(timestep) == 0 and not self.scanSide(img_r, "r") and j < 41:
+                        img_c = CamEvaluator.getImage(cam_r)
+                        j += 1
+                elif self.scanWhite(self.crop_pos(img_r, 60, 20)):
+                    j = 0
+                    while robot.step(timestep) == 0 and not self.scanSide(img_r, "r") and j < 41:
+                        img_r = CamEvaluator.getImage(cam_r)
+                        j += 1
+
+            MotionController.stop()
+            robot.step(timestep)
+            delay(2000)
+
+            sign:str = self.getsign(colours)
+            if (sign != ""):
+              pass
+
+            MotionController.forward()
+            delay(500)
+
+        if img_side == "l":
+            robot.step(timestep)
+            delay(1000)
+            MotionController.stop()
+            robot.step(timestep)
+            delay(2000)
+            sign:str = self.getsign(colours)
+            if (sign != ""):
+              pass
+
+            MotionController.forward()
+            delay(500)
+
+    def getsign(self, colours:list) -> str:
+        if cam_c:
+            img_c = CamEvaluator.getImage(cam_c)
+            abst = self.abstand_c(img_c)
+        if cam_r:
+            img_r = CamEvaluator.getImage(cam_r)
+            abst = self.abstand_r(img_r)
+
+        if debug:
+            print("abst")
+            print(abst)
+
+        if (abst[0] + abst[1]) > 32:
+            return ""
+
+        count_red = colours[0]
+        count_orange = colours[1]
+        count_black = colours[2]
+        count_white = colours[3]
+
+        if debug or True:
+            print("Red:    " + str(count_red))
+            print("Orange: " + str(count_orange))
+            print("Black:  " + str(count_black))
+            print("White:  " + str(count_white))
+            pass
+
+        if (count_black == 0 and count_white == 0 and count_red == 0 and count_orange == 0):
+            return ""
+
+        if debug: print("F, P, C, O")
+
+        if (int(count_orange) > 5):
+            EmitterCommunicator.sendPos("O")
+        elif (int(count_red) > 5):
+            EmitterCommunicator.sendPos("F")
+        elif (700 < int(count_white) < 980) and (300 < int(count_black) < 550):
+            EmitterCommunicator.sendPos("H")
+        elif (230 < int(count_black) < 280) and (530 < int(count_white) < 600):
+            EmitterCommunicator.sendPos("H")
+        elif ( 700 < int(count_white) < 1200) and (240 < int(count_black) < 550):
+            EmitterCommunicator.sendPos("U")
+        elif (460 < int(count_black) < 500) and (1100 < int(count_white) < 1200):
+            EmitterCommunicator.sendPos("U")
+        elif (880 < int(count_white)) and (370 < int(count_black) < 480):
+            EmitterCommunicator.sendPos("S")
+        elif (160 < int(count_black) < 480) and (430 < int(count_white) < 1000):
+            EmitterCommunicator.sendPos("S")
+        elif (int(count_black) >= int(count_white)) and count_white > 10 and count_black > 20:
+            EmitterCommunicator.sendPos("C")
+        elif (int(count_orange == 0)) and (int(count_red == 0)) and (int(count_black < 10)) and (60 < int(count_white) < 300) :
+            EmitterCommunicator.sendPos("P")
+        else:
+            print("Nicht erkennbar")
+            pass
+        if count_white > 0 and count_black > 0:
+            pass
+
+        try:
+            img_c:np.ndarray = np.frombuffer(cam_c.getImage(), np.uint8).reshape((cam_c.getHeight(), cam_c.getWidth(), 4))
+            data:list = self.checkImg(img_c)
+
+            if len(data) < 3:
+                return ""
+            img_crop:np.ndarray = img_c[data[1]:data[1] + data[3] /2, data[0]:data[0] + data[2] /2]
+            lower = np.array([200, 200, 200, 0  ], dtype = "uint8")
+            upper = np.array([255, 255, 255, 255], dtype = "uint8")
+            mask:cv2.Mat = cv2.inRange(img_crop, lower, upper)
+            count = cv2.countNonZero(mask)
+
+            if debug: print ("non zero"+count)
+        except:
+            return ""
+
+        return "U"
+
+    def crop_pos(self, img:np.ndarray, posX, posY) -> np.ndarray:
+        y,x = img.shape[0], img.shape[1]
+        if posY <= y or posX <= x:
+            return img[posY:posY+1,posX:posX+1]
+        else:
+            robot.step(timestep)
+            return None
+
+    def crop_center(img:np.ndarray) -> np.ndarray:
+        return CamEvaluator().crop_pos(img, 32, 20)
+
+    def crop_right(img:np.ndarray, cropx:int, cropy:int):
+        y,x = img.shape[0], img.shape[1]
+        startx = (x-x//4)-(cropx//2)
+        starty = y//2-(cropy//2)
+        return img[starty:starty+cropy,startx:startx+cropx]
+
+    def crop_left(img:np.ndarray, cropx:int, cropy:int):
+        y,x = img.shape[0], img.shape[1]
+        startx = (x-(3*x//4))-(cropx//2)
+        starty = y//2-(cropy//2)
+        return img[starty:starty+cropy,startx:startx+cropx]
+
+    def text(self, img) -> str:
+        return ""
+
+    def scanSide(self, img:np.ndarray, side:str) -> bool:
+        if side == "r":
+            img_new:np.ndarray = CamEvaluator.crop_center(img)
+        elif side == "c":
+            img_new:np.ndarray = CamEvaluator.crop_center(img)
+        elif side == "l":
+            img_new:np.ndarray = CamEvaluator.crop_center(img)
+        else:
+            pass
+        return self.scanWhite(img_new)
+
+    def scanWhite(self, img_new:np.ndarray) -> bool:
+        if img_new.size == 0:
+            return False
+        print(img_new [0, 0])
+        b, g, r, a = img_new[0, 0]
+        if (b > 200) and (g > 200) and (r > 200):
+            return True
+        return False
+
+    def scanColor(self, img_new:np.ndarray) -> str:
+        b, g, r, a = img_new[0, 0]
+        if (b > 200) and (g > 200) and (r > 200):
+            return "w"
+        if ( 65 < b < 85) and (0 < g < 15) and (190 < r < 210):
+            return "r"
+        if ( 0 < b < 10) and (180 < g < 200) and (190 < r < 215):
+            return "g"
+        if ( 0 < b < 15) and (0 < g < 15) and (0 < r < 15):
+            return "s"
+        return ""
+
+    def abstand_c(self, img_c):
+        place, dirpx, direction = 0, 0, "r"
+        while robot.step(timestep) == 0 and place<32 and self.scanWhite(self.crop_pos(img_c, 32+place, 20)) and self.scanWhite(self.crop_pos(img_c, 32-place, 20)):
+            place += 1
+        while robot.step(timestep) == 0 and place<32 and (self.scanWhite(self.crop_pos(img_c, 32+place+dirpx, 20)) or self.scanWhite(self.crop_pos(img_c, 32-place-dirpx, 20))):
+            dirpx += 1
+        if dirpx != 0:
+            if self.scanWhite(self.crop_pos(img_c, 32-place, 20)):
+                direction = "l"
+        else:
+            direction = ""
+        return [place, dirpx, direction]
+
+    def abstand_l(self, img_l):
+        place, dirpx, direction = 0, 0, "r"
+        while robot.step(timestep) == 0 and place<32 and self.scanWhite(self.crop_pos(img_l, 32+place, 20)) and self.scanWhite(self.crop_pos(img_l, 32-place, 20)):
+            place += 1
+        while robot.step(timestep) == 0 and place<32 and (self.scanWhite(self.crop_pos(img_l, 32+place+dirpx, 20)) or self.scanWhite(self.crop_pos(img_l, 32-place-dirpx, 20))):
+            dirpx += 1
+        if dirpx != 0:
+            if self.scanWhite(self.crop_pos(img_l, 32-place, 20)):
+                direction = "l"
+        else:
+            direction = ""
+        return [place, dirpx, direction]
+
+    def abstand_r(self, img_r):
+        place, dirpx, direction = 0, 0, "r"
+        while robot.step(timestep) == 0 and place<32 and self.scanWhite(self.crop_pos(img_r, 32+place, 20)) and self.scanWhite(self.crop_pos(img_r, 32-place, 20)):
+            place += 1
+        while robot.step(timestep) == 0 and place<32 and (self.scanWhite(self.crop_pos(img_r, 32+place+dirpx, 20)) or self.scanWhite(self.crop_pos(img_r, 32-place-dirpx, 20))):
+            dirpx += 1
+        if dirpx != 0:
+            if self.scanWhite(self.crop_pos(img_r, 32-place, 20)):
+                direction = "l"
+        else:
+            direction = ""
+        return [place, dirpx, direction]
+
+camE = CamEvaluator()
 
 class MapingFullWalls2x:
 
