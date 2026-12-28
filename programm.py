@@ -14,6 +14,9 @@ max_velocity = 6.28
 drive_speed = max_velocity
 snapToGrid= True
 lopTriggered = False
+batteryLevel = None
+lastBatteryRequestTime = -float("inf")
+batteryUpdated = False
 roll = 0
 pitch = 0
 yaw = 0
@@ -275,24 +278,48 @@ class EmitterCommunicator:
 class ReceiverCommunicator:
 
     def checkInput() -> bool:
-        if receiver.getQueueLength() > 0:
-            print(f'Receiverqueue{receiver.getQueueLength()}')
-            return True
-        return False
+        return receiver.getQueueLength() > 0
 
-    def checkLoP() -> bool:
-        global lopTriggered
-        if lopTriggered==True:
-            return True
+    def processIncomingPackets():
+        global lopTriggered, batteryLevel, batteryUpdated
+
         while ReceiverCommunicator.checkInput():
             receivedData = receiver.getBytes()
-            if len(receivedData) == 1 and struct.unpack('c', receivedData)[0].decode("utf-8") == 'L':
-                print("Detected Lack of Progress!")
-                receiver.nextPacket()
+
+            # Battery/game-information response from the supervisor.
+            if len(receivedData) == 20:
+                header, _, _, _, bat = struct.unpack('c f i i f', receivedData)
+                if header.decode("utf-8") == 'G':
+                    batteryLevel = bat
+                    batteryUpdated = True
+
+            # Lack-of-Progress notification.
+            elif len(receivedData) == 1 and struct.unpack('c', receivedData)[0].decode("utf-8") == 'L':
+                if not lopTriggered:
+                    print("Detected Lack of Progress!")
                 lopTriggered = True
-                return True
+
             receiver.nextPacket()
-        return False
+
+    def checkLoP() -> bool:
+        ReceiverCommunicator.processIncomingPackets()
+        return lopTriggered
+
+    def checkBattery():
+        global lastBatteryRequestTime, batteryUpdated
+
+        # Send a request at most once per second; never wait for the response.
+        if robot.getTime() - lastBatteryRequestTime >= 1.0:
+            emitter.send(struct.pack('c', b'G'))
+            lastBatteryRequestTime = robot.getTime()
+
+        # Process any response already received, without advancing simulation time.
+        ReceiverCommunicator.processIncomingPackets()
+
+        if batteryUpdated:
+            batteryUpdated = False
+            return batteryLevel
+        return None
 
     def checkGameInformation(): # FEHLER: Wenn ein Paket da ist, aber nicht 'G' ist, gibt die Funktion None zurück.
                                 # Im 'G'-Fall fehlt return True. Außerdem wird nextPacket() nur im 'G'-Fall aufgerufen,
@@ -309,6 +336,7 @@ class ReceiverCommunicator:
 class MotionController:
     def moveStep():
         global yaw
+        global lopTriggered
         x = gps.getValues()[0]
         z = gps.getValues()[2]
         _, _, yaw = inertialUnit.getRollPitchYaw()
@@ -325,7 +353,8 @@ class MotionController:
         startX, startZ = x, z
         distanceLeft = math.sqrt((goalX - x)**2 + (goalZ - z)**2)
         while distanceLeft > precisionMoving:
-            if ReceiverCommunicator.checkLoP():
+            lopTriggered = ReceiverCommunicator.checkLoP()
+            if lopTriggered:
                 break
             x = gps.getValues()[0]
             z = gps.getValues()[2]
@@ -1370,13 +1399,19 @@ map1x = [[Tile()]]
 MappingTiles1x.updateTile("Start")
 MapingFullWalls2x.updateMap()
 
-
-while robot.step(timestep) != -1 and not ReceiverCommunicator.checkLoP() and robot.getTime() < 470 - (10 * timestep / 1000): #or stops after only 10s are left to give the map
+battery = ReceiverCommunicator.checkBattery()
+while robot.step(timestep) != -1 and not lopTriggered and robot.getTime() < 470 - (10 * timestep / 1000): #or stops after only 10s are left to give the map
     if MappingTiles1x.isOnContact():
         delay(6000)
     MappingTiles1x.getTile().visited = True
     Strategies.RightHandStrategyStep()
 
+    battery = ReceiverCommunicator.checkBattery()
+    if battery is not None:
+        print(f"Battery level: {battery}")
+
+    lopTriggered = ReceiverCommunicator.checkLoP()
+	
     if MappingTiles1x.getTile().tileType == "Start":
         break
 MapingFullWalls2x.printMap2x()
