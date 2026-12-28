@@ -1400,7 +1400,7 @@ MappingTiles1x.updateTile("Start")
 MapingFullWalls2x.updateMap()
 
 battery = ReceiverCommunicator.checkBattery()
-while robot.step(timestep) != -1 and not lopTriggered and robot.getTime() < 470 - (10 * timestep / 1000): #or stops after only 10s are left to give the map
+while robot.step(timestep) != -1 and not lopTriggered and robot.getTime() < 470 - (10 * timestep / 1000) and (battery is None or battery > 10.0): #or stops after only 10s are left to give the map
     if MappingTiles1x.isOnContact():
         delay(6000)
     MappingTiles1x.getTile().visited = True
