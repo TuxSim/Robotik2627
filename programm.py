@@ -118,7 +118,7 @@ class ColorSensor:
         elif 165 < r < 175 and 130 < g < 145 and 70 < b < 80:
             logging.info("Swamp")
             return "Swamp"
-        elif 30 < r < 60 and 30 < g < 60 and 30 < b < 60 and abs(min(r,g,b)-max(r,g,b))<5:
+        elif 30 < r < 60 and 30 < g < 60 and 30 < b < 60 and abs(min(r,g,b)-max(r,g,b))<5: #rot: 75, grün  82, blau 100
             logging.info("Checkpoint")
             return "Checkpoint"
         elif 45 < r < 55 and 45 < g < 55 and 230 < b < 240:
@@ -1261,6 +1261,8 @@ class finalMapping:
                     finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, 'g')
                 elif tile.tileType == "red":
                     finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, 'r')
+                elif tile.tileType == "Contact":
+                    finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, 'k')
 
     def printFinalMap():
         for row in finalMap:
