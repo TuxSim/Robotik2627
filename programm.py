@@ -14,6 +14,9 @@ max_velocity = 6.28
 drive_speed = max_velocity
 snapToGrid= True
 lopTriggered = False
+batteryLevel = None
+lastBatteryRequestTime = -float("inf")
+batteryUpdated = False
 roll = 0
 pitch = 0
 yaw = 0
@@ -23,7 +26,7 @@ precisionMoving=0.005
 precisionRotation= math.radians(0.5)
 
 finalMap = []
-map2x = [  #NEU
+map2x = [ 
     [-1, -1, -1,],
     [-1, -1, -1,],
     [-1, -1, -1,],
@@ -106,7 +109,7 @@ class ColorSensor:
     def getTileType():
         r, g, b = ColorSensor.readColor()
         print(f'rot: {r}, grün  {g}, blau {b}')
-        if r < 30 and g < 30 and b < 30:
+        if r < 31 and g < 31 and b < 31:
             logging.info("ColorHole")
             return "hole"
         elif r < 10 and 190 < g < 205 and 190 < b < 205:
@@ -115,7 +118,7 @@ class ColorSensor:
         elif 165 < r < 175 and 130 < g < 145 and 70 < b < 80:
             logging.info("Swamp")
             return "Swamp"
-        elif 30 < r < 60 and 30 < g < 60 and 30 < b < 60 and abs(min(r,g,b)-max(r,g,b))<5:
+        elif 30 < r < 60 and 30 < g < 60 and 30 < b < 60 and abs(min(r,g,b)-max(r,g,b))<5: #rot: 75, grün  82, blau 100
             logging.info("Checkpoint")
             return "Checkpoint"
         elif 45 < r < 55 and 45 < g < 55 and 230 < b < 240:
@@ -163,14 +166,20 @@ class LidarEvaluator:
         return LidarEvaluator.checkRange(a, b, c, 0.075, 0.138, 0.072, 0.132, (10, 11, 12, 13))
 
     def checkFarWall(a, b, c):
-        if not (0.138 < lidar.getLayerRangeImage(0)[a] < 0.198):
+        distances = []
+
+        for offset in range(-10, 11, 2):
+            d = lidar.getLayerRangeImage(0)[(b + offset) % 512]
+
+            if math.isfinite(d) and 0.138 < d < 0.198:
+                distances.append(d)
+
+        if len(distances) < 3:
             return 0
-        if not (0.132 < lidar.getLayerRangeImage(0)[b] < 0.192):
+
+        if max(distances) - min(distances) > 0.015:
             return 0
-        if not (0.138 < lidar.getLayerRangeImage(0)[c] < 0.198):
-            return 0
-        if max(lidar.getLayerRangeImage(0)[a], lidar.getLayerRangeImage(0)[b], lidar.getLayerRangeImage(0)[c]) - min(lidar.getLayerRangeImage(0)[a], lidar.getLayerRangeImage(0)[b], lidar.getLayerRangeImage(0)[c]) > 0.02:
-            return 0
+
         return 14
 
     def checkFrontWall():
@@ -275,24 +284,44 @@ class EmitterCommunicator:
 class ReceiverCommunicator:
 
     def checkInput() -> bool:
-        if receiver.getQueueLength() > 0:
-            print(f'Receiverqueue{receiver.getQueueLength()}')
-            return True
-        return False
+        return receiver.getQueueLength() > 0
 
-    def checkLoP() -> bool:
-        global lopTriggered
-        if lopTriggered==True:
-            return True
+    def processIncomingPackets():
+        global lopTriggered, batteryLevel, batteryUpdated
+
         while ReceiverCommunicator.checkInput():
             receivedData = receiver.getBytes()
-            if len(receivedData) == 1 and struct.unpack('c', receivedData)[0].decode("utf-8") == 'L':
-                print("Detected Lack of Progress!")
-                receiver.nextPacket()
+
+            if len(receivedData) == 20:
+                header, _, _, _, bat = struct.unpack('c f i i f', receivedData)
+                if header.decode("utf-8") == 'G':
+                    batteryLevel = bat
+                    batteryUpdated = True
+
+            elif len(receivedData) == 1 and struct.unpack('c', receivedData)[0].decode("utf-8") == 'L':
+                if not lopTriggered:
+                    print("Detected Lack of Progress!")
                 lopTriggered = True
-                return True
+
             receiver.nextPacket()
-        return False
+
+    def checkLoP() -> bool:
+        ReceiverCommunicator.processIncomingPackets()
+        return lopTriggered
+
+    def checkBattery():
+        global lastBatteryRequestTime, batteryUpdated
+
+        if robot.getTime() - lastBatteryRequestTime >= 1.0:
+            emitter.send(struct.pack('c', b'G'))
+            lastBatteryRequestTime = robot.getTime()
+
+        ReceiverCommunicator.processIncomingPackets()
+
+        if batteryUpdated:
+            batteryUpdated = False
+            return batteryLevel
+        return None
 
     def checkGameInformation(): # FEHLER: Wenn ein Paket da ist, aber nicht 'G' ist, gibt die Funktion None zurück.
                                 # Im 'G'-Fall fehlt return True. Außerdem wird nextPacket() nur im 'G'-Fall aufgerufen,
@@ -309,6 +338,7 @@ class ReceiverCommunicator:
 class MotionController:
     def moveStep():
         global yaw
+        global lopTriggered
         x = gps.getValues()[0]
         z = gps.getValues()[2]
         _, _, yaw = inertialUnit.getRollPitchYaw()
@@ -325,7 +355,8 @@ class MotionController:
         startX, startZ = x, z
         distanceLeft = math.sqrt((goalX - x)**2 + (goalZ - z)**2)
         while distanceLeft > precisionMoving:
-            if ReceiverCommunicator.checkLoP():
+            lopTriggered = ReceiverCommunicator.checkLoP()
+            if lopTriggered:
                 break
             x = gps.getValues()[0]
             z = gps.getValues()[2]
@@ -821,20 +852,13 @@ class MapingFullWalls2x:
             (180, LidarEvaluator.checkBackWall(),  LidarEvaluator.checkMidBackWall(),  LidarEvaluator.checkFarBackWall()),
             (90,  LidarEvaluator.checkLeftWall(),  LidarEvaluator.checkMidLeftWall(),  LidarEvaluator.checkFarLeftWall()),
         ]
-        # Conditional far call (v2): far is only consulted when no closer wall
-        # blocks the view. writeDistantWall still clears stale 18s when called.
         for angle, near, mid, far in scans:
-            rotation = MapingFullWalls2x.getRotation(angle)
-            robotTileX, robotTileZ = MotionController.get1xMapCoordinates(
-                gps.getValues()[0], gps.getValues()[2]
-            )
-            mapX2x, mapZ2x = MotionController.get2xMapCoordinates(
-                gps.getValues()[0], gps.getValues()[2]
-            )
+            mapX2x, mapZ2x = MotionController.get2xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
 
             if MapingFullWalls2x.addWallsToArray(angle, near, mapX2x, mapZ2x) != 1:
                 if MapingFullWalls2x.addMidWallsToArray(angle, mid, mapX2x, mapZ2x) not in (14, 15):
                     MapingFullWalls2x.addFarWallsToArray(angle, far, mapX2x, mapZ2x)
+
         MapingFullWalls2x.addRoundedWallsToArray()
 
     def checkWall(direction):
@@ -885,9 +909,6 @@ class MapingFullWalls2x:
         if i != 0:
             i = MapingFullWalls2x.mapWallCode(rotation, i)
 
-        # A zero means no wall was detected. It must never grow the map.
-        # It may only clear a stale provisional wall marker if the target
-        # already lies inside the current map.
         if rotation == 0:
             x, z = mapX2x, mapZ2x - stepOffset
         elif rotation == 90:
@@ -903,7 +924,6 @@ class MapingFullWalls2x:
                     map2x[z][x] = 0
             return 0
 
-        # Only a positive wall detection is allowed to expand the map.
         while not (0 <= z < len(map2x) and 0 <= x < len(map2x[0])):
             if x < 0:
                 MapingFullWalls2x.expandLeft2x()
@@ -914,9 +934,7 @@ class MapingFullWalls2x:
             elif x >= len(map2x[0]):
                 MapingFullWalls2x.expandRight2x()
 
-            mapX2x, mapZ2x = MotionController.get2xMapCoordinates(
-                gps.getValues()[0], gps.getValues()[2]
-            )
+            mapX2x, mapZ2x = MotionController.get2xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
             if rotation == 0:
                 x, z = mapX2x, mapZ2x - stepOffset
             elif rotation == 90:
@@ -1029,9 +1047,7 @@ class MappingTiles1x:
             tile.pic = pic
 
     def updateFrontTile(tileType, pic=None):
-        mapX1x, mapZ1x = MotionController.get1xMapCoordinates(
-            gps.getValues()[0], gps.getValues()[2]
-        )
+        mapX1x, mapZ1x = MotionController.get1xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
 
         rotation = MapingFullWalls2x.getRotation()
         offsets = {
@@ -1044,7 +1060,6 @@ class MappingTiles1x:
         dx, dz = offsets[rotation]
         nx, nz = mapX1x + dx, mapZ1x + dz
 
-        # Expand both maps if necessary
         while nx < 0 or nz < 0 or nx >= len(map1x[0]) or nz >= len(map1x):
 
             if nx < 0:
@@ -1056,9 +1071,7 @@ class MappingTiles1x:
             elif nz >= len(map1x):
                 MapingFullWalls2x.expandDown2x()
 
-            mapX1x, mapZ1x = MotionController.get1xMapCoordinates(
-                gps.getValues()[0], gps.getValues()[2]
-            )
+            mapX1x, mapZ1x = MotionController.get1xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
 
             nx, nz = mapX1x + dx, mapZ1x + dz
 
@@ -1069,21 +1082,15 @@ class MappingTiles1x:
             tile.pic = pic
 
     def getTile():
-        mapX1x, mapZ1x = MotionController.get1xMapCoordinates(
-            gps.getValues()[0], gps.getValues()[2]
-        )
+        mapX1x, mapZ1x = MotionController.get1xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
 
         if mapX1x < 0:
             MapingFullWalls2x.expandLeft2x()
-            mapX1x, mapZ1x = MotionController.get1xMapCoordinates(
-                gps.getValues()[0], gps.getValues()[2]
-            )
+            mapX1x, mapZ1x = MotionController.get1xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
 
         if mapZ1x < 0:
             MapingFullWalls2x.expandUp2x()
-            mapX1x, mapZ1x = MotionController.get1xMapCoordinates(
-                gps.getValues()[0], gps.getValues()[2]
-            )
+            mapX1x, mapZ1x = MotionController.get1xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
 
         if mapX1x >= len(map1x[0]):
             MapingFullWalls2x.expandRight2x()
@@ -1094,9 +1101,7 @@ class MappingTiles1x:
         return map1x[mapZ1x][mapX1x]
 
     def getFrontTile():
-        mapX1x, mapZ1x = MotionController.get1xMapCoordinates(
-            gps.getValues()[0], gps.getValues()[2]
-        )
+        mapX1x, mapZ1x = MotionController.get1xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
 
         rotation = MapingFullWalls2x.getRotation()
         offsets = {
@@ -1256,6 +1261,8 @@ class finalMapping:
                     finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, 'g')
                 elif tile.tileType == "red":
                     finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, 'r')
+                elif tile.tileType == "Contact":
+                    finalMapping.setTileFinalMap(col * 4 + 2, row * 4 + 2, 'k')
 
     def printFinalMap():
         for row in finalMap:
@@ -1266,7 +1273,7 @@ class Strategies:
         if not hasattr(Strategies, "followLeft"):
             Strategies.followLeft = True
 
-        # Phase 1: Follow the left wall.
+        #Follow the left wall.
         if Strategies.followLeft:
 
             if MovementEvaluator.checkWall("right") != 0:
@@ -1301,7 +1308,7 @@ class Strategies:
                 MotionController.moveStep()
             return
         else:
-            # Phase 2: Follow the right wall.
+            #Follow the right wall.
             Strategies.RightHandStrategyStep()
 
     def RightHandStrategyStep():
@@ -1370,13 +1377,19 @@ map1x = [[Tile()]]
 MappingTiles1x.updateTile("Start")
 MapingFullWalls2x.updateMap()
 
-
-while robot.step(timestep) != -1 and not ReceiverCommunicator.checkLoP() and robot.getTime() < 470 - (10 * timestep / 1000): #or stops after only 10s are left to give the map
-    if MappingTiles1x.isOnContact():
+battery = ReceiverCommunicator.checkBattery()
+while robot.step(timestep) != -1 and not lopTriggered and robot.getTime() < 470 - (10 * timestep / 1000) and (battery is None or battery > 10.0): #or stops after only 10s are left to give the map
+    if MappingTiles1x.isOnContact() and (battery is None or battery < 50.0):
         delay(6000)
     MappingTiles1x.getTile().visited = True
     Strategies.RightHandStrategyStep()
 
+    battery = ReceiverCommunicator.checkBattery()
+    if battery is not None:
+        print(f"Battery level: {battery}")
+
+    lopTriggered = ReceiverCommunicator.checkLoP()
+	
     if MappingTiles1x.getTile().tileType == "Start":
         break
 MapingFullWalls2x.printMap2x()
