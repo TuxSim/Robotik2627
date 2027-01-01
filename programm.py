@@ -21,6 +21,8 @@ roll = 0
 pitch = 0
 yaw = 0
 
+currentRoom = 1
+
 distanceTile=0.12
 precisionMoving=0.005
 precisionRotation= math.radians(0.5)
@@ -1119,9 +1121,37 @@ class MappingTiles1x:
 
         return None
 
+    def getPastTile():
+        mapX1x, mapZ1x = MotionController.get1xMapCoordinates(gps.getValues()[0], gps.getValues()[2])
+
+        rotation = MapingFullWalls2x.getRotation()
+        offsets = {
+            0: (0, -1),
+            90: (-1, 0),
+            180: (0, 1),
+            270: (1, 0)
+        }
+
+        dx, dz = offsets[rotation]
+        nx, nz = mapX1x - dx, mapZ1x - dz
+
+        if 0 <= nz < len(map1x) and 0 <= nx < len(map1x[0]):
+            return map1x[nz][nx]
+
+        return None
+
+
     def isOnContact():
         tile = MappingTiles1x.getTile()
         return tile is not None and tile.tileType == "Contact"    
+
+    def isOnTransition():
+        tile = MappingTiles1x.getTile()
+        return tile is not None and tile.tileType in ["blue", "yellow", "green", "purple", "orange", "red"]   
+
+    def getTransition():
+        tile = MappingTiles1x.getTile()
+        return tile.tileType[0]
 
     def isHoleInFront():
         tile = MappingTiles1x.getFrontTile()
@@ -1312,6 +1342,8 @@ class Strategies:
             Strategies.RightHandStrategyStep()
 
     def RightHandStrategyStep():
+        room_tracker.checkTransition()
+        logging.info(f'onTransition: {room_tracker.onTransition}; room: {room_tracker.room}')
         if MovementEvaluator.checkWall("right") == 0:
             MotionController.ninetyDegreeRotation("right")
             if not MappingTiles1x.isHoleInFront():
@@ -1365,6 +1397,37 @@ class Strategies:
         if not MappingTiles1x.isHoleInFront():
             MotionController.moveStep()
 
+class RoomTracker:
+    def __init__(self):
+        self.room = 1
+        self.entry_tile = None
+        self.onTransition = False
+        self.transition = None
+        self.passages = {
+            "b": {1, 2}, "y": {1, 3}, "g": {1, 4},
+            "p": {2, 3}, "o": {2, 4}, "r": {3, 4},
+        }
+
+    def checkTransition(self):
+        if self.onTransition:
+            if MappingTiles1x.getTile() != self.entry_tile:
+                roomA, roomB = self.passages[self.transition]
+                if roomA == self.room:
+                    self.room = roomB
+                else:
+                    self.room = roomA
+            self.onTransition = False
+        else:
+            self.onTransition = MappingTiles1x.isOnTransition()
+            if self.onTransition:
+                self.transition = MappingTiles1x.getTransition()
+                self.entry_tile = MappingTiles1x.getPastTile()
+
+    def reset(self, checkpoint):
+        self.room = None # TODO: get room of reseted checkpoint
+        self.entry_tile = None
+
+room_tracker = RoomTracker()
 handler = logging.StreamHandler()
 handler.setFormatter(ColorFormatter("%(levelname)s: %(message)s"))
 logging.basicConfig(level=logging.INFO, handlers=[handler])
