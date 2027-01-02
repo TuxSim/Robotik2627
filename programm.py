@@ -161,6 +161,9 @@ class LidarEvaluator:
             return codes[3]
         return 0
 
+    def checkShortwall(a, b, c):
+        return LidarEvaluator.checkRange(a, b, c, 0.0, 0.075, 0.0, 0.072, (1, 2, 3, 7))
+    
     def checkWall(a, b, c):
         return LidarEvaluator.checkRange(a, b, c, 0.0, 0.075, 0.0, 0.072, (1, 2, 3, 7))
 
@@ -358,7 +361,7 @@ class MotionController:
         distanceLeft = math.sqrt((goalX - x)**2 + (goalZ - z)**2)
         while distanceLeft > precisionMoving:
             lopTriggered = ReceiverCommunicator.checkLoP()
-            if lopTriggered:
+            if lopTriggered or room_tracker.room == 4:
                 break
             x = gps.getValues()[0]
             z = gps.getValues()[2]
@@ -1341,6 +1344,19 @@ class Strategies:
             #Follow the right wall.
             Strategies.RightHandStrategyStep()
 
+    def RightHandStrategy():
+        rangeImage = lidar.getRangeImage(); # Step 4: Retrieve the range image      
+        #überprüfe vorne und vorne auf linker sowie rechter Seite
+
+
+        while not LidarEvaluator.checkFrontWall() and robot.step(timestep) != -1:
+            MotionController.forward()
+            print('drehen abgeschlossen')
+        while LidarEvaluator.checkRightWall() and LidarEvaluator.checkFrontWall() and robot.step(timestep) != -1:
+            MotionController.turnLeft()
+        while LidarEvaluator.checkLeftWall() and LidarEvaluator.checkFrontWall() and robot.step(timestep) != -1:
+            MotionController.turnRight()
+    
     def RightHandStrategyStep():
         room_tracker.checkTransition()
         logging.info(f'onTransition: {room_tracker.onTransition}; room: {room_tracker.room}')
@@ -1445,7 +1461,11 @@ while robot.step(timestep) != -1 and not lopTriggered and robot.getTime() < 470 
     if MappingTiles1x.isOnContact() and (battery is None or battery < 50.0):
         delay(6000)
     MappingTiles1x.getTile().visited = True
-    Strategies.RightHandStrategyStep()
+    if room_tracker.room == 4:
+        logging.info("room4algo")
+        Strategies.RightHandStrategy()
+    else:
+        Strategies.RightHandStrategyStep()
 
     battery = ReceiverCommunicator.checkBattery()
     if battery is not None:
